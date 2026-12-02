@@ -76,7 +76,7 @@ Cada vez que se publica una etiqueta `v*` (por ejemplo `v2.0.0`), GitHub Actions
 
 ## Créditos
 
-- Hecho por **bigiotec01**, admin de **LATAM LATINOS Z**, con ayuda de Claude.
+- Hecho por **bigiotec01**, admin de **LATAM LATINOS Z**
 - Mapa: [iZurvive](https://www.izurvive.com) (se abre dentro de la app; no está afiliado a este proyecto).
 - DayZ es una marca de Bohemia Interactive. Este proyecto no está afiliado ni respaldado por Bohemia Interactive.
 
