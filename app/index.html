@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://*.izurvive.com https://izurvive.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>DayZ Types Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.0</small></div>
+  <nav id="tabs">
+    <button data-tab="import" class="active">1. Importar</button>
+    <button data-tab="types">2. Types</button>
+    <button data-tab="spawn">3. Spawnable</button>
+    <button data-tab="events">4. Eventos</button>
+    <button data-tab="persist">5. Persistencia</button>
+    <button data-tab="export">6. Exportar</button>
+    <button data-tab="server">7. Servidor 🩺</button>
+  </nav>
+  <div class="hdr-right">
+    <label class="jobbox" title="Cada trabajo es un proyecto separado: lo de uno no se mezcla con otro">Trabajo
+      <select id="jobSel"></select>
+    </label>
+    <button id="jobNew" class="ghost" title="Nuevo trabajo (empieza vacío)">＋</button>
+    <button id="jobRen" class="ghost" title="Renombrar trabajo">✏️</button>
+    <button id="jobDel" class="ghost" title="Borrar trabajo">🗑</button>
+    <label>Mapa
+      <select id="mapSel">
+        <option value="chernarus">Chernarus</option>
+        <option value="enoch">Livonia</option>
+        <option value="sakhal">Sakhal</option>
+        <option value="other">Otro</option>
+      </select>
+    </label>
+    <button id="btnSaveProj" class="ghost" title="Guardar proyecto">💾 Proyecto</button>
+    <button id="btnLoadProj" class="ghost" title="Abrir proyecto">📂</button>
+    <input type="file" id="projFile" accept=".json,.dzproj" hidden>
+  </div>
+</header>
+
+<main>
+<!-- IMPORTAR -->
+<section id="tab-import" class="tab active">
+  <div class="grid2">
+    <div class="card">
+      <h2>Subir PBO o archivos</h2>
+      <p class="muted">Arrastra aquí tus <b>.pbo</b> (lee config.cpp o config.bin), <b>config.cpp</b>, o tus XML actuales (<b>types.xml</b>, <b>cfgspawnabletypes.xml</b>, <b>events.xml</b>, <b>cfgeventspawns.xml</b>, <b>globals.xml</b>) para editarlos.</p>
+      <div id="drop" class="drop">
+        <div>⬇️ Suelta archivos aquí</div>
+        <button id="btnPick">o selecciona archivos</button>
+        <input type="file" id="fileInput" multiple hidden accept=".pbo,.cpp,.bin,.xml,.txt">
+      </div>
+      <h3>Registro</h3>
+      <pre id="log" class="log"></pre>
+    </div>
+    <div class="card">
+      <h2>Pegar classnames</h2>
+      <p class="muted">Uno por línea (o separados por coma). La app adivina el tipo por el nombre y te sugiere los valores.</p>
+      <textarea id="classInput" rows="10" placeholder="AR15_Black&#10;AR15_Tan&#10;LZ_Hoodie_Red&#10;Cessna172"></textarea>
+      <div class="row">
+        <label>Tipo <select id="classKind"><option value="auto">Automático</option></select></label>
+        <button id="btnAddClasses" class="primary">Agregar classnames</button>
+      </div>
+      <h3>Resumen del proyecto</h3>
+      <div id="summary" class="summary"></div>
+      <div id="deps"></div>
+      <div class="row"><button id="btnWizard" class="primary big">🚗 Asistente: vehículo completo</button></div>
+      <div class="row">
+        <button id="btnSuggestAll">✨ Sugerir valores a los nuevos</button>
+        <button id="btnClear" class="danger">Borrar proyecto</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TYPES -->
+<section id="tab-types" class="tab">
+  <div class="split">
+    <div class="card list-card">
+      <div class="row">
+        <input id="typeSearch" placeholder="Buscar classname...">
+        <select id="typeFilter"><option value="">Todos</option><option value="__new">Solo nuevos (mods)</option><option value="__warn">Con avisos</option></select>
+      </div>
+      <div class="row small">
+        <label><input type="checkbox" id="selAll"> Seleccionar visibles</label>
+        <span id="selCount" class="muted"></span>
+      </div>
+      <div id="typeList" class="list"></div>
+      <details class="bulk">
+        <summary>Editar seleccionados en grupo</summary>
+        <div class="bulk-grid">
+          <label>Nominal <input type="number" id="bNominal" placeholder="—"></label>
+          <label>Min <input type="number" id="bMin" placeholder="—"></label>
+          <label>Lifetime <select id="bLifetime"><option value="">—</option></select></label>
+          <label>Categoría <select id="bCategory"><option value="">—</option></select></label>
+          <label>Multiplicar nominal/min × <input type="number" step="0.1" id="bMult" placeholder="ej. 1.5"></label>
+        </div>
+        <div class="chips" id="bUsage"></div>
+        <div class="chips" id="bValue"></div>
+        <div class="row">
+          <button id="btnBulkApply" class="primary">Aplicar a seleccionados</button>
+          <button id="btnBulkSuggest">✨ Sugerir a seleccionados</button>
+          <button id="btnBulkDelete" class="danger">Quitar seleccionados</button>
+        </div>
+      </details>
+    </div>
+    <div class="card editor" id="typeEditor"><p class="muted">Selecciona un item a la izquierda.</p></div>
+  </div>
+</section>
+
+<!-- SPAWNABLE -->
+<section id="tab-spawn" class="tab">
+  <div class="split">
+    <div class="card list-card">
+      <div class="row"><input id="spawnSearch" placeholder="Buscar..."></div>
+      <div class="row small"><label><input type="checkbox" id="spawnOnly"> Solo con spawnable</label></div>
+      <div id="spawnList" class="list"></div>
+      <div class="row"><button id="btnSpawnAuto">✨ Auto-generar para armas y vehículos nuevos</button></div>
+    </div>
+    <div class="card editor" id="spawnEditor"><p class="muted">Selecciona un item para configurar sus accesorios, cargo y daño al aparecer.</p></div>
+  </div>
+</section>
+
+<!-- EVENTS -->
+<section id="tab-events" class="tab">
+  <div class="split">
+    <div class="card list-card">
+      <div class="row">
+        <button id="btnVehEvents" class="primary">🚗 Asistente: vehículo completo</button>
+        <button id="btnNewEvent">+ Nuevo evento</button>
+      </div>
+      <div id="eventList" class="list"></div>
+    </div>
+    <div class="card editor" id="eventEditor"><p class="muted">Los eventos controlan vehículos, helis caídos, animales, etc. Selecciona o crea uno.</p></div>
+  </div>
+</section>
+
+<!-- PERSIST -->
+<section id="tab-persist" class="tab">
+  <div class="grid2">
+    <div class="card">
+      <h2>Persistencia de vehículos</h2>
+      <p class="muted">Cuánto tiempo dura un vehículo en el mapa sin que nadie lo use antes de que el servidor lo borre (lifetime en types.xml).</p>
+      <div id="vehPersist"></div>
+      <h2>Tiendas, barriles y bases</h2>
+      <p class="muted">Para items vanilla primero importa tu <b>types.xml</b> del servidor, así se cambian ahí directamente.</p>
+      <div id="groupPersist"></div>
+    </div>
+    <div class="card">
+      <h2>globals.xml</h2>
+      <p class="muted">Ajustes generales de la economía. Los valores en azul son distintos a vanilla.</p>
+      <div class="row"><button id="btnGlobReset">Restaurar vanilla</button></div>
+      <div id="globals" class="globals"></div>
+    </div>
+  </div>
+</section>
+
+<!-- EXPORT -->
+<section id="tab-export" class="tab">
+  <div class="card wizard-card">
+    <h2>🚀 Exportar a mi servidor</h2>
+    <p>Si configuraste tu servidor en <b>7. Servidor</b>, la app baja tu misión de tu hosting (Pingperfect, Nitrado, GTX…), te enseña qué cambia y la sube sola. Si no, eliges tu carpeta <code>dayzOffline.chernarusplus</code>. Nada se guarda hasta que tocas <b>Guardar</b>.</p>
+    <button id="btnExportWizard" class="primary big">🚀 Exportar</button>
+  </div>
+  <details class="card adv"><summary>Opciones avanzadas (exportar a mano)</summary>
+  <div>
+    <h2>Exportar archivos</h2>
+    <div class="notes">💡 Para agregar vehículos o items de un mod usa <b>📦 Paquete de mod</b>: crea archivos aparte (types, spawnable, eventos) y un LEEME con los pasos. No reemplaza nada del servidor.</div>
+    <div id="exportWarn"></div>
+    <div class="row">
+      <label><input type="radio" name="typesMode" value="full" checked> types.xml completo (todo el proyecto)</label>
+      <label><input type="radio" name="typesMode" value="new"> Solo items nuevos (para pegar o usar como archivo extra)</label>
+    </div>
+    <div class="row">
+      <button id="btnPack" class="primary">📦 Paquete de mod (recomendado)</button>
+      <button id="btnSaveAll">📁 Guardar archivos completos…</button>
+      <span class="muted">Tip: elige la carpeta <code>mpmissions/dayzOffline.chernarusplus/db</code>. Si un archivo ya existe se hace copia <code>.bak</code>.</span>
+    </div>
+    <div class="export-tabs" id="exportTabs"></div>
+    <div class="row">
+      <button id="btnCopy">📋 Copiar</button>
+      <button id="btnSaveOne">💾 Guardar este archivo…</button>
+    </div>
+    <pre id="exportPreview" class="preview"></pre>
+  </div>
+  </details>
+</section>
+
+<!-- SERVIDOR -->
+<section id="tab-server" class="tab">
+  <div class="card">
+    <h2>☁️ Mi servidor (SFTP / FTP)</h2>
+    <p class="muted">Con esto la app baja y sube tus archivos sola. Los datos (host, puerto, usuario y contraseña) los ves en el panel de tu hosting, en la parte de <b>FTP</b> o <b>SFTP</b>. Si tu hosting ofrece <b>SFTP</b>, úsalo: todo va cifrado. Ejemplo Pingperfect: FTP 8821, SFTP 8822.</p>
+    <div class="srvgrid">
+      <label>Host (dirección)<input id="sHost" placeholder="ej. 51.81.0.10" spellcheck="false"></label>
+      <label>Puerto<input id="sPort" type="number" value="21"></label>
+      <label>Usuario<input id="sUser" spellcheck="false"></label>
+      <label>Contraseña<input id="sPass" type="password" placeholder=""></label>
+      <label>Tipo<select id="sSecure"><option value="sftp">SFTP 🔒 (recomendado)</option><option value="ftp">FTP normal</option><option value="ftps">FTPS</option></select></label>
+    </div>
+    <div class="row"><button id="sSave" class="primary">💾 Guardar y probar</button><button id="sFind">🔎 Buscar las carpetas solas</button><button id="sForget">Olvidar contraseña</button><button id="sForgetKey" hidden>Olvidar huella</button><span id="sStatus" class="small"></span></div>
+    <div class="srvgrid two">
+      <label>Carpeta de la misión en el servidor<input id="sMission" placeholder=".../mpmissions/dayzOffline.chernarusplus" spellcheck="false"></label>
+      <label>Carpeta de los logs (.RPT)<input id="sLogs" placeholder=".../profiles" spellcheck="false"></label>
+    </div>
+    <p class="small muted">🔒 La contraseña se guarda cifrada en tu PC con la protección de Windows. Con SFTP también viaja cifrada y la app recuerda la huella de tu servidor para que nadie se haga pasar por él. <span id="sKeyInfo"></span></p>
+  </div>
+  <div class="card">
+    <h2>🩺 Diagnóstico</h2>
+    <p>Revisa tu misión y los logs, te explica en español qué está mal y te deja arreglarlo. Siempre ves los cambios antes de guardar.</p>
+    <div class="row">
+      <button id="dMisSrv" class="primary">🩺 Revisar misión del servidor</button>
+      <button id="dLogSrv" class="primary">📜 Leer el último log del servidor</button>
+      <button id="dMisPc">📁 Revisar misión de mi PC</button>
+      <button id="dLogPc">📁 Abrir un log de mi PC</button>
+    </div>
+    <div id="diagOut"></div>
+  </div>
+</section>
+</main>
+
+<div id="izPanel" class="izpanel" hidden>
+  <div class="izbar">
+    <b>🗺️ iZurvive</b>
+    <select id="izMap"><option value="chernarusplus">Chernarus</option><option value="livonia">Livonia</option><option value="sakhal">Sakhal</option></select>
+    <label><input type="checkbox" id="izCapture" checked> Capturar Ctrl+C</label>
+    <span id="izStatus" class="muted small"></span>
+    <button id="izClose">✕ Cerrar</button>
+  </div>
+  <div class="izhelp small">Pon el mouse sobre el punto exacto en iZurvive y presiona <b>Ctrl+C</b>: la posición se agrega sola al evento <b id="izTarget"></b>.</div>
+  <div id="izBody" class="izbody"></div>
+</div>
+<div id="modal" class="modal" hidden><div class="mbox"><h2 id="mTitle"></h2><div id="mBody"></div><div class="row mfoot"><button id="mCancel">Cancelar</button><button id="mOk" class="primary">Aceptar</button></div></div></div>
+<div id="toast"></div>
+<script src="parsers.js"></script>
+<script src="data.js"></script>
+<script src="xml.js"></script>
+<script src="diag.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

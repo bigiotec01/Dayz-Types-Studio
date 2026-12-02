@@ -1,0 +1,279 @@
+// Conexión FTP al servidor (Pingperfect u otro host). Sin dependencias de Electron para poder probarlo aparte.
+const ftp = require('basic-ftp');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { Writable } = require('stream');
+const SftpClient = require('ssh2-sftp-client');
+
+const sha1 = b => crypto.createHash('sha1').update(b).digest('hex');
+const rjoin = (...a) => path.posix.join(...a.map(s => String(s || '').replace(/\\/g, '/')));
+const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml'];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const transient = e => /ECONNRESET|EPIPE|ETIMEDOUT|timeout|socket hang up|data socket|closed|ECONNABORTED|\b42[156]\b/i.test(String((e && e.code) || '') + ' ' + String(e && e.message || e));
+
+function cleanHost(h) { return String(h || '').trim().replace(/^s?ftps?:\/\//i, '').replace(/\/.*$/, '').replace(/:\d+$/, ''); }
+
+async function connect(cfg) {
+  const c = new ftp.Client(30000);
+  await c.access({ host: cleanHost(cfg.host), port: +cfg.port || 21, user: cfg.user, password: cfg.password, secure: cfg.secure === 'ftps' });
+  return c;
+}
+
+// Sesión que se reconecta sola. Algunos FTP (TCAdmin/Pingperfect) cortan la conexión de datos
+// de golpe (ECONNRESET) al terminar un archivo o si van muchos seguidos.
+function session(cfg) {
+  const S = { c: null };
+  S.open = async () => { if (S.c && !S.c.closed) return S.c; S.c = await connect(cfg); return S.c; };
+  S.reset = () => { try { S.c && S.c.close(); } catch (_) { } S.c = null; };
+  S.retry = async fn => {
+    let last;
+    for (let i = 0; i < 5; i++) {
+      try { return await fn(await S.open()); }
+      catch (e) { last = e; if (!transient(e)) throw e; S.reset(); await sleep(700 * (i + 1)); }
+    }
+    throw last;
+  };
+  S.list = dir => S.retry(c => c.list(dir));
+  S.pwd = () => S.retry(c => c.pwd());
+  S.ensureDir = dir => S.retry(async c => { await c.ensureDir(dir); await c.cd('/'); });
+  S.rename = (a, b) => S.retry(c => c.rename(a, b));
+  // Baja un archivo. Si el servidor corta al final pero ya llegó todo (mismo tamaño), se acepta.
+  S.read = async (remote, size, startAt = 0) => {
+    let last;
+    for (let i = 0; i < 5; i++) {
+      const chunks = [];
+      const w = new Writable({ write(ch, e, cb) { chunks.push(ch); cb(); } });
+      try {
+        const c = await S.open();
+        await c.downloadTo(w, remote, startAt);
+        const got = Buffer.concat(chunks);
+        // nunca aceptar un archivo cortado: tiene que llegar completo
+        if (size != null && got.length !== size - startAt) { const e = new Error(`ECONNRESET: llegó incompleto ${remote} (${got.length} de ${size - startAt} bytes)`); e.code = 'ECONNRESET'; throw e; }
+        return got;
+      } catch (e) {
+        last = e;
+        const got = Buffer.concat(chunks);
+        if (size != null && got.length > 0 && got.length === size - startAt) { S.reset(); return got; }
+        if (!transient(e)) throw e;
+        S.reset(); await sleep(700 * (i + 1));
+      }
+    }
+    throw last;
+  };
+  S.write = async (local, remote) => {
+    const size = fs.statSync(local).size;
+    let last;
+    for (let i = 0; i < 5; i++) {
+      try {
+        const c = await S.open(); await c.uploadFrom(local, remote);
+        let rs = null; try { rs = await c.size(remote); } catch (_) { }
+        if (rs != null && rs !== size) { const e = new Error('ECONNRESET: subida incompleta ' + remote); e.code = 'ECONNRESET'; throw e; }
+        return;
+      }
+      catch (e) {
+        last = e;
+        if (!transient(e)) throw e;
+        S.reset(); await sleep(700 * (i + 1));
+        try { const c = await S.open(); if ((await c.size(remote)) === size) return; } catch (_) { S.reset(); }
+      }
+    }
+    throw last;
+  };
+  return S;
+}
+// SFTP (puerto 8822 en Pingperfect): todo va cifrado. La primera vez se guarda la huella del servidor
+// y después se rechaza la conexión si cambia (protege contra alguien haciéndose pasar por tu servidor).
+function sftpSession(cfg) {
+  const S = { c: null, hostKey: null };
+  S.open = async () => {
+    if (S.c) return S.c;
+    const c = new SftpClient();
+    await c.connect({
+      host: cleanHost(cfg.host), port: +cfg.port || 22, username: cfg.user, password: cfg.password, readyTimeout: 30000,
+      hostHash: 'sha256',
+      hostVerifier: h => { S.hostKey = h; return !cfg.hostKey || cfg.hostKey === h; }
+    }).catch(e => {
+      if (cfg.hostKey && S.hostKey && S.hostKey !== cfg.hostKey) throw new Error('HOSTKEY: la huella del servidor cambió');
+      throw e;
+    });
+    c.on('error', () => { S.c = null; });
+    S.c = c; return c;
+  };
+  S.reset = () => { const c = S.c; S.c = null; if (c) c.end().catch(() => { }); };
+  S.retry = async fn => {
+    let last;
+    for (let i = 0; i < 4; i++) {
+      try { return await fn(await S.open()); }
+      catch (e) { last = e; if (/HOSTKEY|auth|password/i.test(String(e.message)) || !transient(e)) throw e; S.reset(); await sleep(700 * (i + 1)); }
+    }
+    throw last;
+  };
+  S.list = dir => S.retry(async c => (await c.list(dir)).map(f => ({ name: f.name, isFile: f.type === '-', isDirectory: f.type === 'd', size: f.size, modifiedAt: f.modifyTime ? new Date(f.modifyTime) : null })));
+  S.pwd = () => S.retry(c => c.cwd());
+  S.read = (remote, size, startAt = 0) => S.retry(async c => {
+    let b = await c.get(remote, undefined, startAt ? { readStreamOptions: { start: startAt } } : undefined);
+    b = Buffer.isBuffer(b) ? b : Buffer.from(b);
+    if (size != null && b.length !== size - startAt) { const e = new Error(`ECONNRESET: llegó incompleto ${remote}`); e.code = 'ECONNRESET'; throw e; }
+    return b;
+  });
+  S.write = (local, remote) => S.retry(async c => {
+    await c.put(local, remote);
+    const st = await c.stat(remote).catch(() => null);
+    if (st && st.size !== fs.statSync(local).size) { const e = new Error('ECONNRESET: subida incompleta ' + remote); e.code = 'ECONNRESET'; throw e; }
+  });
+  S.ensureDir = dir => S.retry(async c => { if (!(await c.exists(dir))) await c.mkdir(dir, true); });
+  S.rename = (a, b) => S.retry(c => c.rename(a, b));
+  return S;
+}
+async function withClient(cfg, fn) {
+  const S = cfg.secure === 'sftp' ? sftpSession(cfg) : session(cfg);
+  await S.open();
+  try { const r = await fn(S); if (S.hostKey && r && typeof r === 'object' && !Array.isArray(r)) r.hostKey = S.hostKey; return r; } finally { S.reset(); }
+}
+async function exists(S, dir, name) {
+  try { return (await S.list(dir)).some(f => f.name.toLowerCase() === name.toLowerCase()); } catch (_) { return false; }
+}
+function niceError(err) {
+  const m = String(err && err.message || err);
+  if (/HOSTKEY/.test(m)) return '⚠️ La huella de seguridad del servidor cambió. Puede ser que tu hosting cambió de máquina, o alguien intentando hacerse pasar por tu servidor. No me conecté. Si estás seguro de que es tu servidor, toca "Olvidar huella" y prueba otra vez.';
+  if (/530|login|auth|All configured authentication methods failed/i.test(m)) return 'Usuario o contraseña incorrectos (' + m + ')';
+  if (/ENOTFOUND|EAI_AGAIN/i.test(m)) return 'No se encontró el servidor. Revisa la dirección (host).';
+  if (/ECONNREFUSED/i.test(m)) return 'El servidor rechazó la conexión. Revisa el puerto.';
+  if (/ECONNRESET|data socket/i.test(m)) return 'El servidor cortó la conexión varias veces seguidas. Cambia a Tipo = SFTP con el puerto 8822 (es más estable y va cifrado). (' + m + ')';
+  if (/timeout|ETIMEDOUT/i.test(m)) return 'Se tardó demasiado. Revisa host/puerto o prueba sin FTPS.';
+  if (/certificate|self.signed|TLS|SSL/i.test(m)) return 'Error de certificado FTPS. Prueba con "FTP normal". (' + m + ')';
+  if (/550|No such file|not found/i.test(m)) return 'No existe esa carpeta o archivo en el servidor. (' + m + ')';
+  return m;
+}
+
+// Busca sola la carpeta de la misión y la de logs (recorre hasta 6 niveles, máx. ~120 carpetas)
+async function discover(cfg) {
+  return withClient(cfg, async S => {
+    const start = (await S.pwd()) || '/';
+    const queue = [{ dir: start, depth: 0 }], seen = new Set(), missions = [], logs = [];
+    let n = 0;
+    while (queue.length && n < 120) {
+      const { dir, depth } = queue.shift();
+      if (seen.has(dir)) continue; seen.add(dir); n++;
+      let ls; try { ls = await S.list(dir); } catch (_) { continue; }
+      if (ls.some(f => f.isFile && f.name.toLowerCase() === 'cfgeconomycore.xml')) missions.push(dir);
+      const lg = ls.filter(f => f.isFile && /\.(rpt|adm)$|^script.*\.log$/i.test(f.name));
+      if (lg.length) logs.push({ dir, count: lg.length });
+      if (depth >= 6) continue;
+      for (const f of ls) {
+        if (!f.isDirectory || f.name.startsWith('.')) continue;
+        const nm = f.name.toLowerCase();
+        if (['db', 'storage_1', 'storage_0', 'addons', 'keys', 'battleye', 'dta', 'bliss', 'sakhal', 'env', 'areaflags'].includes(nm) && depth > 0) continue;
+        if (/^@/.test(f.name)) continue; // carpetas de mods: pesadas y no tienen misión
+        const pri = /mpmission|dayz|profile|config|chernarus|livonia|server|logs?/i.test(f.name);
+        const item = { dir: rjoin(dir, f.name), depth: depth + 1 };
+        if (pri) queue.unshift(item); else queue.push(item);
+      }
+    }
+    return { missions, logs: logs.sort((a, b) => b.count - a.count).map(l => l.dir) };
+  });
+}
+
+async function test(cfg) {
+  return withClient(cfg, async S => {
+    const r = { ok: true, mission: false, logs: false, pwd: await S.pwd() };
+    if (cfg.missionPath) r.mission = await exists(S, cfg.missionPath, 'cfgeconomycore.xml');
+    if (cfg.logsPath) { try { r.logs = (await S.list(cfg.logsPath)).some(f => /\.(rpt|adm|log)$/i.test(f.name)); } catch (_) { } }
+    return r;
+  });
+}
+
+// Baja la misión a una carpeta local nueva. Devuelve los hashes de lo que había en el servidor.
+async function pull(cfg, localDir, onProgress) {
+  return withClient(cfg, async S => {
+    const root = cfg.missionPath;
+    const ls = await S.list(root);
+    const ecoEntry = ls.find(f => f.isFile && f.name.toLowerCase() === 'cfgeconomycore.xml');
+    if (!ecoEntry) throw new Error('En ' + root + ' no está cfgeconomycore.xml');
+    const hashes = {};
+    fs.mkdirSync(path.join(localDir, 'db'), { recursive: true });
+    const todo = [];
+    for (const f of ls) if (f.isFile && CORE.includes(f.name.toLowerCase())) todo.push({ rel: f.name, size: f.size });
+    let db = [];
+    try { db = await S.list(rjoin(root, 'db')); } catch (_) { }
+    for (const f of db) if (f.isFile && /\.xml$/i.test(f.name)) todo.push({ rel: 'db/' + f.name, size: f.size });
+    const get = async ({ rel, size }) => {
+      if (size > 12 * 1024 * 1024) return;
+      const b = await S.read(rjoin(root, rel), size);
+      fs.writeFileSync(path.join(localDir, rel), b);
+      hashes[rel] = sha1(b);
+      if (onProgress) onProgress(Object.keys(hashes).length, todo.length, rel);
+    };
+    for (const t of todo) await get(t);
+    // también los archivos que cfgeconomycore carga de otras carpetas (<ce folder="...">)
+    const eco = fs.readFileSync(path.join(localDir, ecoEntry.name), 'utf8');
+    for (const ce of eco.matchAll(/<ce\s+folder\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/ce>/gi)) {
+      const folder = ce[1].replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!folder || folder.toLowerCase() === 'db' || folder.includes('..')) continue;
+      let fl = []; try { fl = await S.list(rjoin(root, folder)); } catch (_) { continue; }
+      fs.mkdirSync(path.join(localDir, folder), { recursive: true });
+      for (const f of ce[2].matchAll(/<file[^>]*name\s*=\s*"([^"]+)"/gi)) {
+        const e = fl.find(x => x.isFile && x.name.toLowerCase() === f[1].toLowerCase());
+        if (e) await get({ rel: folder + '/' + e.name, size: e.size });
+      }
+    }
+    return { hashes, count: Object.keys(hashes).length };
+  });
+}
+
+// Sube los archivos cambiados. Antes revisa que nadie haya cambiado esos archivos en el servidor desde que se bajaron.
+async function push(cfg, localDir, rels, removes, hashes) {
+  return withClient(cfg, async S => {
+    const root = cfg.missionPath, conflicts = [];
+    for (const rel of [...rels, ...removes]) {
+      const remote = rjoin(root, rel);
+      const dir = path.posix.dirname(remote), name = path.posix.basename(remote);
+      let entry = null; try { entry = (await S.list(dir)).find(f => f.name.toLowerCase() === name.toLowerCase()); } catch (_) { }
+      if (hashes[rel]) {
+        if (!entry) continue; // lo borraron en el servidor: se vuelve a subir
+        const now = sha1(await S.read(remote, entry.size));
+        if (now !== hashes[rel]) conflicts.push(rel);
+      } else if (entry && !removes.includes(rel)) conflicts.push(rel);
+    }
+    if (conflicts.length) return { ok: false, conflicts };
+    const uploaded = [], renamed = [];
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+    for (const rel of rels) {
+      const remote = rjoin(root, rel);
+      await S.ensureDir(path.posix.dirname(remote));
+      await S.write(path.join(localDir, rel), remote);
+      uploaded.push(rel);
+    }
+    for (const rel of removes) {
+      const remote = rjoin(root, rel);
+      if (await exists(S, path.posix.dirname(remote), path.posix.basename(remote))) {
+        await S.rename(remote, remote + '.' + stamp + '.bak');
+        renamed.push(rel);
+      }
+    }
+    return { ok: true, uploaded, renamed };
+  });
+}
+
+async function listLogs(cfg) {
+  return withClient(cfg, async S => {
+    const ls = await S.list(cfg.logsPath);
+    return ls.filter(f => f.isFile && /\.(rpt|adm|log)$/i.test(f.name))
+      .map(f => ({ name: f.name, size: f.size, date: f.modifiedAt ? f.modifiedAt.getTime() : 0, raw: f.rawModifiedAt || '' }))
+      .sort((a, b) => (b.date - a.date) || b.name.localeCompare(a.name));
+  });
+}
+async function getLog(cfg, name, maxBytes = 4 * 1024 * 1024) {
+  if (/[\\/]/.test(name)) throw new Error('Nombre inválido');
+  return withClient(cfg, async S => {
+    const remote = rjoin(cfg.logsPath, name);
+    let size = null;
+    try { const e = (await S.list(cfg.logsPath)).find(f => f.name === name); if (e) size = e.size; } catch (_) { }
+    const start = size > maxBytes ? size - maxBytes : 0;
+    const b = await S.read(remote, size, start);
+    return { text: b.toString('utf8'), cut: start > 0, size };
+  });
+}
+
+module.exports = { discover, test, pull, push, listLogs, getLog, niceError, CORE, cleanHost };

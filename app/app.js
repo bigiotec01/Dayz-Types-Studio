@@ -1,0 +1,1640 @@
+/* DayZ Types Studio - interfaz */
+(function () {
+  'use strict';
+  const D = window.DZData, X = window.DZXml, P = window.DZParsers;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const key = n => String(n).toLowerCase();
+  const clone = o => JSON.parse(JSON.stringify(o));
+
+  const STORE = 'dzts-project-v1';
+  let S = blank();
+  let selType = null, selSpawn = null, selEvent = null, exportCur = 'types';
+  const checked = new Set();
+
+  function blank() {
+    const g = {};
+    for (const [n, , v] of D.GLOBALS) g[n] = v;
+    return { map: 'chernarus', items: {}, events: [], positions: {}, globals: g, importedTypes: false, imported: {}, classReg: {}, patches: {} };
+  }
+
+  // ---------- util ----------
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+  function log(msg) { const l = $('#log'); l.textContent += msg + '\n'; l.scrollTop = l.scrollHeight; }
+  let saveT;
+  // ----- Trabajos (cada uno es un proyecto separado) -----
+  const JOBS = 'dzts-jobs-v1';
+  let jobs = null;
+  const jobKey = id => 'dzts-job-' + id;
+  function saveJobs() { try { localStorage.setItem(JOBS, JSON.stringify(jobs)); } catch (e) { } }
+  function saveNow() {
+    clearTimeout(saveT);
+    try {
+      localStorage.setItem(jobKey(jobs.current), JSON.stringify(S));
+      const j = jobs.list.find(x => x.id === jobs.current); if (j) j.updated = Date.now();
+      saveJobs();
+    } catch (e) { }
+  }
+  function save() { clearTimeout(saveT); saveT = setTimeout(saveNow, 300); }
+  function loadJobs() {
+    try { jobs = JSON.parse(localStorage.getItem(JOBS)); } catch (e) { jobs = null; }
+    if (!jobs || !Array.isArray(jobs.list) || !jobs.list.length) {
+      const id = 'j' + Date.now();
+      jobs = { current: id, list: [{ id, name: 'Mi trabajo', updated: Date.now() }] };
+      const old = localStorage.getItem(STORE);
+      if (old) localStorage.setItem(jobKey(id), old);
+      saveJobs();
+    }
+    if (!jobs.list.some(j => j.id === jobs.current)) jobs.current = jobs.list[0].id;
+  }
+  function loadCurrentJob() {
+    S = blank();
+    try { const raw = localStorage.getItem(jobKey(jobs.current)); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { }
+    S.jobName = (jobs.list.find(j => j.id === jobs.current) || {}).name || '';
+    selType = selSpawn = selEvent = null; checked.clear();
+    const l = $('#log'); if (l) l.textContent = '';
+  }
+  function renderJobs() {
+    $('#jobSel').innerHTML = jobs.list.map(j => `<option value="${esc(j.id)}" ${j.id === jobs.current ? 'selected' : ''}>${esc(j.name)}</option>`).join('');
+  }
+  function switchJob(id) {
+    saveNow(); jobs.current = id; saveJobs(); loadCurrentJob(); renderJobs();
+    $('#mapSel').value = S.map;
+    log(`Trabajo: ${S.jobName}. Lo que importes aquí no se mezcla con otros trabajos.`);
+    showTab('import');
+  }
+  function lifetimeLabel(sec) {
+    sec = +sec;
+    const f = D.LIFETIMES.find(l => l[0] === sec);
+    if (f) return f[1];
+    if (sec >= 86400) return (sec / 86400).toFixed(1).replace('.0', '') + ' días';
+    if (sec >= 3600) return (sec / 3600).toFixed(1).replace('.0', '') + ' h';
+    return Math.round(sec / 60) + ' min';
+  }
+  function ctx() {
+    const eventChildren = new Set();
+    for (const e of S.events) for (const c of e.children) eventChildren.add(key(c.type));
+    return { eventChildren };
+  }
+  function itemsArr() { return Object.values(S.items).sort((a, b) => a.name.localeCompare(b.name)); }
+
+  function addItem(info, opts = {}) {
+    const k = key(info.name);
+    const ex = S.items[k];
+    if (ex) {
+      // completar datos del config sin pisar el type editado
+      for (const f of ['kind', 'displayName', 'attachments', 'magazines', 'inventorySlot', 'chain']) if (info[f] && (!ex[f] || (Array.isArray(ex[f]) && !ex[f].length))) ex[f] = info[f];
+      if (opts.isNew) ex.isNew = true;
+      return ex;
+    }
+    const it = {
+      name: info.name, kind: info.kind || P.classifyChain([key(info.name)], ''), source: info.source || '',
+      isNew: !!opts.isNew, displayName: info.displayName || '', attachments: info.attachments || [],
+      magazines: info.magazines || [], inventorySlot: info.inventorySlot || [], chain: info.chain || [key(info.name)],
+      type: null, spawn: null, notes: []
+    };
+    if (opts.suggest) applySuggest(it);
+    S.items[k] = it;
+    return it;
+  }
+  function applySuggest(it) {
+    const s = D.suggestType(it);
+    it.type = s.type; it.notes = s.notes;
+  }
+
+  // ---------- tabs ----------
+  $$('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  function showTab(t) {
+    $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+    $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
+    ({ import: renderSummary, types: renderTypes, spawn: renderSpawn, events: renderEvents, persist: renderPersist, export: renderExport, server: renderServer })[t]();
+  }
+
+  // ---------- importar ----------
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', ev => handleFiles(ev.dataTransfer.files));
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => e.preventDefault());
+  $('#btnPick').onclick = () => $('#fileInput').click();
+  $('#fileInput').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
+
+  async function handleFiles(fileList) {
+    const files = [...fileList];
+    for (const f of files) {
+      const low = f.name.toLowerCase();
+      try {
+        if (low.endsWith('.pbo')) {
+          const r = P.itemsFromPbo(await f.arrayBuffer(), f.name);
+          r.logs.forEach(l => log(f.name + ' → ' + l));
+          let n = 0;
+          registerClasses(r);
+          for (const i of r.items) { addItem(i, { isNew: true, suggest: true }); n++; }
+          log(`✔ ${f.name}: ${n} classnames agregados` + (r.prefix ? ` (prefix ${r.prefix})` : ''));
+          for (const p of r.patches || []) for (const q of p.requiredAddons || []) if (!/^DZ_/i.test(q)) log(`   · ${p.name} depende de "${q}"`);
+        } else if (low.endsWith('.bin')) {
+          const tree = P.parseRap(new Uint8Array(await f.arrayBuffer()));
+          registerClasses(P.collectClasses(tree, f.name));
+          const items = P.extractItems(tree, f.name);
+          items.forEach(i => addItem(i, { isNew: true, suggest: true }));
+          log(`✔ ${f.name}: ${items.length} classnames`);
+        } else if (low.endsWith('.cpp')) {
+          const tree = P.parseConfigCpp(await f.text());
+          registerClasses(P.collectClasses(tree, f.name));
+          const items = P.extractItems(tree, f.name);
+          items.forEach(i => addItem(i, { isNew: true, suggest: true }));
+          log(`✔ ${f.name}: ${items.length} classnames`);
+        } else {
+          const text = await f.text();
+          const kind = X.detectKind(text);
+          if (kind === 'types') {
+            const list = X.importTypes(text);
+            for (const t of list) {
+              const it = addItem({ name: t.name, source: f.name });
+              if (!it.isNew || !it.type) it.type = t.type;
+            }
+            S.importedTypes = true; S.imported.types = true;
+            log(`✔ ${f.name}: ${list.length} types importados`);
+          } else if (kind === 'spawnable') {
+            S.imported.spawnable = true;
+            const list = X.importSpawnable(text);
+            for (const t of list) addItem({ name: t.name, source: f.name }).spawn = t.spawn;
+            log(`✔ ${f.name}: ${list.length} spawnable types`);
+          } else if (kind === 'events') {
+            S.imported.events = true;
+            const list = X.importEvents(text);
+            for (const e of list) {
+              const i = S.events.findIndex(x => x.name === e.name);
+              if (i >= 0) S.events[i] = e; else S.events.push(e);
+            }
+            log(`✔ ${f.name}: ${list.length} eventos`);
+          } else if (kind === 'eventspawns') {
+            S.imported.eventspawns = true;
+            const pos = X.importEventSpawns(text);
+            Object.assign(S.positions, pos);
+            log(`✔ ${f.name}: posiciones de ${Object.keys(pos).length} eventos`);
+          } else if (kind === 'globals') {
+            S.imported.globals = true;
+            Object.assign(S.globals, X.importGlobals(text));
+            log(`✔ ${f.name}: globals importado`);
+          } else {
+            // tratar como lista de classnames
+            const names = text.split(/[\s,;]+/).filter(s => /^[A-Za-z0-9_]+$/.test(s));
+            names.forEach(n => addItem({ name: n, source: f.name }, { isNew: true, suggest: true }));
+            log(`✔ ${f.name}: ${names.length} classnames de texto`);
+          }
+        }
+      } catch (e) {
+        log(`✖ ${f.name}: ${e.message}`);
+      }
+    }
+    const nre = relinkAll();
+    if (nre) log(`↻ ${nre} items reclasificados con la herencia entre PBOs`);
+    const md = missingDeps();
+    for (const d of md) log(`⚠ Falta el mod base "${d.needs}" (lo pide ${d.mod}). Importa su PBO para detectar todas las piezas.`);
+    save(); renderSummary();
+    const vNew = Object.values(S.items).filter(i => i.kind === 'vehicle' && i.isNew && !ctx().eventChildren.has(key(i.name)));
+    if (vNew.length) log(`🚗 ${vNew.length} vehículo(s) nuevo(s) sin evento: usa el botón "Asistente: vehículo completo".`);
+  }
+
+  const kindSel = $('#classKind');
+  for (const [k, v] of Object.entries(D.KIND_ES)) kindSel.insertAdjacentHTML('beforeend', `<option value="${esc(k)}">${v}</option>`);
+  $('#btnAddClasses').onclick = () => {
+    const names = $('#classInput').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+    const bad = names.filter(n => !/^[A-Za-z0-9_]+$/.test(n));
+    const kind = kindSel.value;
+    let n = 0;
+    for (const nm of names) {
+      if (bad.includes(nm)) continue;
+      const it = addItem({ name: nm, source: 'manual', kind: kind === 'auto' ? null : kind }, { isNew: true });
+      if (kind !== 'auto') it.kind = kind;
+      if (!it.type) applySuggest(it);
+      n++;
+    }
+    if (bad.length) log('Ignorados (caracteres inválidos): ' + bad.join(', '));
+    log(`✔ ${n} classnames agregados manualmente`);
+    $('#classInput').value = '';
+    save(); renderSummary();
+  };
+  $('#btnSuggestAll').onclick = () => {
+    let n = 0;
+    for (const it of Object.values(S.items)) if (it.isNew) { applySuggest(it); n++; }
+    save(); renderSummary(); toast(`Sugerencias aplicadas a ${n} items nuevos`);
+  };
+  $('#btnClear').onclick = () => {
+    if (!confirm('¿Borrar todo el proyecto?')) return;
+    const jn = S.jobName; S = blank(); S.jobName = jn; selType = selSpawn = selEvent = null; checked.clear(); $('#log').textContent = '';
+    save(); renderSummary(); $('#mapSel').value = S.map;
+  };
+
+  function renderSummary() {
+    const arr = Object.values(S.items);
+    const nNew = arr.filter(i => i.isNew).length;
+    const c = ctx();
+    const nWarn = arr.filter(i => D.validate(i, c).length).length;
+    $('#summary').innerHTML = `
+      <div><b>${arr.length}</b>items totales</div>
+      <div><b>${nNew}</b>nuevos (mods)</div>
+      <div><b>${arr.filter(i => i.spawn).length}</b>spawnable</div>
+      <div><b>${S.events.length}</b>eventos</div>
+      <div><b>${arr.filter(i => i.kind === 'vehicle').length}</b>vehículos</div>
+      <div><b style="color:${nWarn ? 'var(--warn)' : 'var(--acc)'}">${nWarn}</b>con avisos</div>`;
+    renderDeps();
+  }
+
+  // ---------- mapa ----------
+  const TIER_COL = ['', '#4caf50', '#c9c33a', '#e08a2c', '#d9443a'];
+  function mapSvg(opts) {
+    const W = 15360, cell = 480;
+    const land = D.CHERNARUS_LAND.map(([x, z]) => `${x},${W - z}`).join(' ');
+    let cells = '';
+    if (opts.tiers) {
+      for (let x = 0; x < W; x += cell) for (let z = 0; z < W; z += cell) {
+        const t = D.tierAt(x + cell / 2, z + cell / 2);
+        const on = opts.tiers.includes('Tier' + t);
+        cells += `<rect x="${x}" y="${W - z - cell}" width="${cell}" height="${cell}" fill="${TIER_COL[t]}" opacity="${on ? 0.75 : 0.16}"/>`;
+      }
+    }
+    let towns = '';
+    for (const [n, x, z] of D.CHERNARUS_TOWNS) towns += `<circle cx="${x}" cy="${W - z}" r="110" fill="#fff"/><text x="${x + 160}" y="${W - z + 110}" font-size="330" fill="#fff" stroke="#000" stroke-width="40" paint-order="stroke">${n}</text>`;
+    let pts = '';
+    for (const p of opts.points || []) pts += `<circle cx="${p.x}" cy="${W - p.z}" r="${p.sel ? 260 : 190}" fill="${p.sel ? '#5aa9e6' : '#ffeb3b'}" stroke="#000" stroke-width="50"/>`;
+    return `<svg viewBox="0 0 ${W} ${W}" xmlns="http://www.w3.org/2000/svg" data-map="1">
+      <defs><clipPath id="landclip"><polygon points="${land}"/></clipPath></defs>
+      <polygon points="${land}" fill="#3d4a33"/>
+      <g clip-path="url(#landclip)">${cells}</g>
+      <polygon points="${land}" fill="none" stroke="#c9d6b0" stroke-width="60"/>
+      ${towns}${pts}</svg>`;
+  }
+  function svgCoord(svg, ev) {
+    const r = svg.getBoundingClientRect();
+    const x = (ev.clientX - r.left) / r.width * 15360;
+    const z = 15360 - (ev.clientY - r.top) / r.height * 15360;
+    return { x: Math.round(x), z: Math.round(z) };
+  }
+
+  // ---------- TYPES ----------
+  const lifeOpts = D.LIFETIMES.map(([v, l]) => `<option value="${esc(v)}">${l}</option>`).join('');
+  $('#bLifetime').insertAdjacentHTML('beforeend', lifeOpts);
+  $('#bCategory').insertAdjacentHTML('beforeend', D.CATEGORIES.map(c => `<option>${c}</option>`).join(''));
+  const bulkUsage = new Set(), bulkValue = new Set();
+  $('#bUsage').innerHTML = '<span class="muted small">Usage:</span>' + D.USAGES.map(u => `<span class="chip" data-v="${u}">${D.USAGE_ES[u]}</span>`).join('');
+  $('#bValue').innerHTML = '<span class="muted small">Value:</span>' + D.VALUES.map(u => `<span class="chip ${u}" data-v="${u}">${u}</span>`).join('');
+  $('#bUsage').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; toggleSet(bulkUsage, c.dataset.v); c.classList.toggle('on'); };
+  $('#bValue').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; toggleSet(bulkValue, c.dataset.v); c.classList.toggle('on'); };
+  function toggleSet(s, v) { s.has(v) ? s.delete(v) : s.add(v); }
+
+  $('#typeSearch').oninput = renderTypeList;
+  $('#typeFilter').onchange = renderTypeList;
+  $('#selAll').onchange = e => {
+    for (const it of visibleTypes()) e.target.checked ? checked.add(key(it.name)) : checked.delete(key(it.name));
+    renderTypeList();
+  };
+  const kf = $('#typeFilter');
+  for (const [k, v] of Object.entries(D.KIND_ES)) kf.insertAdjacentHTML('beforeend', `<option value="${esc(k)}">${v}</option>`);
+
+  function visibleTypes() {
+    const q = key($('#typeSearch').value.trim());
+    const f = $('#typeFilter').value;
+    const c = ctx();
+    return itemsArr().filter(it => {
+      if (q && !key(it.name).includes(q) && !key(it.displayName).includes(q)) return false;
+      if (f === '__new') return it.isNew;
+      if (f === '__warn') return D.validate(it, c).length > 0;
+      if (f) return it.kind === f;
+      return true;
+    });
+  }
+  function renderTypes() { renderTypeList(); renderTypeEditor(); }
+  function renderTypeList() {
+    const c = ctx();
+    const list = visibleTypes();
+    const max = 1500;
+    $('#typeList').innerHTML = list.slice(0, max).map(it => {
+      const w = D.validate(it, c).length;
+      return `<div class="li ${selType === key(it.name) ? 'sel' : ''}" data-k="${esc(key(it.name))}">
+        <input type="checkbox" ${checked.has(key(it.name)) ? 'checked' : ''}>
+        <span class="nm" title="${esc(it.displayName)}">${esc(it.name)}</span>
+        ${it.isNew ? '<span class="badge new">nuevo</span>' : ''}
+        ${w ? `<span class="badge warn">⚠ ${w}</span>` : ''}
+        <span class="badge">${esc(D.KIND_ES[it.kind] || it.kind)}</span></div>`;
+    }).join('') + (list.length > max ? `<div class="li muted">… ${list.length - max} más (usa el buscador)</div>` : '') +
+      (!list.length ? '<div class="li muted">No hay items. Importa un PBO o agrega classnames.</div>' : '');
+    $('#selCount').textContent = checked.size ? `${checked.size} seleccionados` : '';
+  }
+  $('#typeList').onclick = e => {
+    const li = e.target.closest('.li'); if (!li || !li.dataset.k) return;
+    if (e.target.type === 'checkbox') { e.target.checked ? checked.add(li.dataset.k) : checked.delete(li.dataset.k); $('#selCount').textContent = checked.size ? `${checked.size} seleccionados` : ''; return; }
+    selType = li.dataset.k; renderTypeList(); renderTypeEditor();
+  };
+
+  function renderTypeEditor() {
+    const el = $('#typeEditor');
+    const _st = el.scrollTop; requestAnimationFrame(() => { el.scrollTop = _st; });
+    const it = S.items[selType];
+    if (!it) { el.innerHTML = '<p class="muted">Selecciona un item a la izquierda.</p>'; return; }
+    if (!it.type) applySuggest(it);
+    const t = it.type;
+    const warns = D.validate(it, ctx());
+    const isChern = S.map === 'chernarus';
+    el.innerHTML = `
+      <div class="ed-head"><h2>${esc(it.name)}</h2>
+        <select id="eKind">${Object.entries(D.KIND_ES).map(([k, v]) => `<option value="${esc(k)}" ${k === it.kind ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <button id="eSuggest">✨ Sugerir valores</button>
+        <button id="eDup">Duplicar como…</button>
+      </div>
+      ${it.displayName ? `<div class="muted small">displayName: ${esc(it.displayName)}</div>` : ''}
+      ${it.source ? `<div class="muted small">origen: ${esc(it.source)}</div>` : ''}
+      ${it.notes && it.notes.length ? `<div class="notes">💡 ${it.notes.map(esc).join('<br>💡 ')}</div>` : ''}
+      ${warns.length ? `<div class="warns">⚠ ${warns.map(esc).join('<br>⚠ ')}</div>` : ''}
+      <h3>Cantidad y tiempo</h3>
+      <div class="fields">
+        <label>Nominal (máximo en mapa)<input type="number" step="any" data-f="nominal" value="${esc(t.nominal)}" min="0"></label>
+        <label>Min (reaparece si baja de)<input type="number" step="any" data-f="min" value="${esc(t.min)}" min="0"></label>
+        <label>Lifetime (seg) <span id="ltl">${lifetimeLabel(t.lifetime)}</span><input type="number" step="any" data-f="lifetime" value="${esc(t.lifetime)}" min="0"></label>
+        <label>Atajos lifetime<select id="eLife"><option value="">—</option>${lifeOpts}</select></label>
+        <label>Restock (seg)<input type="number" step="any" data-f="restock" value="${esc(t.restock)}" min="0"></label>
+        <label>Quantmin (%)<input type="number" step="any" data-f="quantmin" value="${esc(t.quantmin)}" min="-1" max="100"></label>
+        <label>Quantmax (%)<input type="number" step="any" data-f="quantmax" value="${esc(t.quantmax)}" min="-1" max="100"></label>
+        <label>Cost (prioridad)<input type="number" step="any" data-f="cost" value="${esc(t.cost)}" min="0"></label>
+        <label>Categoría<select data-f="category"><option value="">(ninguna)</option>${D.CATEGORIES.map(c => `<option ${c === t.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      </div>
+      <h3>Flags</h3>
+      <div class="flags">${D.FLAGS.map(f => `<label><input type="checkbox" data-flag="${f}" ${t.flags[f] ? 'checked' : ''}> ${f}</label>`).join('')}</div>
+      <h3>¿Dónde sale? (usage)</h3>
+      <div class="chips" id="eUsage">${D.USAGES.map(u => `<span class="chip ${t.usage.includes(u) ? 'on' : ''}" data-v="${u}">${D.USAGE_ES[u]}</span>`).join('')}</div>
+      <h3>Zona del mapa (value / tier)</h3>
+      <div class="mapwrap">
+        ${isChern ? mapSvg({ tiers: t.value }) : '<p class="muted">Vista de mapa disponible para Chernarus. Escoge los tiers abajo.</p>'}
+        <div>
+          <div class="chips" id="eValue">${D.VALUES.map(u => `<span class="chip ${u} ${t.value.includes(u) ? 'on' : ''}" data-v="${u}">${u}</span>`).join('')}</div>
+          <div class="legend small muted">
+            <div><span style="background:${TIER_COL[1]}"></span>Tier1: costa (Cherno, Elektro, Berezino)</div>
+            <div><span style="background:${TIER_COL[2]}"></span>Tier2: interior (Stary, Gorka, Zeleno)</div>
+            <div><span style="background:${TIER_COL[3]}"></span>Tier3: norte (Vybor, Severograd)</div>
+            <div><span style="background:${TIER_COL[4]}"></span>Tier4: NWAF, Tisy, Troitskoe</div>
+            <div>Unique: lugares especiales</div>
+            ${isChern ? '<div>Haz clic en el mapa para activar/quitar un tier. El mapa es aproximado.</div>' : ''}
+          </div>
+          <h3>Tags</h3>
+          <div class="chips" id="eTag">${D.TAGS.map(u => `<span class="chip ${t.tag.includes(u) ? 'on' : ''}" data-v="${u}">${u}</span>`).join('')}</div>
+        </div>
+      </div>
+      <h3>Vista XML</h3>
+      <pre class="preview" id="eXml">${esc(X.typeXml(it.name, t))}</pre>`;
+
+    const refresh = () => { it.edited = true; $('#eXml').textContent = X.typeXml(it.name, t); $('#ltl').textContent = lifetimeLabel(t.lifetime); save(); };
+    $$('[data-f]', el).forEach(inp => inp.onchange = inp.oninput = () => {
+      t[inp.dataset.f] = inp.dataset.f === 'category' ? inp.value : +inp.value;
+      refresh();
+      if (inp.type !== 'number' || inp.dataset.f === 'nominal' || inp.dataset.f === 'min') debounceList();
+    });
+    $('#eLife').onchange = e => { if (!e.target.value) return; t.lifetime = +e.target.value; $('[data-f=lifetime]', el).value = t.lifetime; refresh(); };
+    $$('[data-flag]', el).forEach(c => c.onchange = () => { t.flags[c.dataset.flag] = c.checked ? 1 : 0; refresh(); });
+    const chipArr = (id, arr) => $(id, el).onclick = e => {
+      const c = e.target.closest('.chip'); if (!c) return;
+      const v = c.dataset.v, i = arr.indexOf(v);
+      i >= 0 ? arr.splice(i, 1) : arr.push(v);
+      c.classList.toggle('on'); refresh();
+      if (id === '#eValue') renderTypeEditor();
+    };
+    chipArr('#eUsage', t.usage); chipArr('#eValue', t.value); chipArr('#eTag', t.tag);
+    const svg = $('svg[data-map]', el);
+    if (svg) svg.onclick = ev => {
+      const p = svgCoord(svg, ev);
+      const tier = 'Tier' + D.tierAt(p.x, p.z);
+      const i = t.value.indexOf(tier);
+      i >= 0 ? t.value.splice(i, 1) : t.value.push(tier);
+      t.value.sort(); refresh(); renderTypeEditor();
+    };
+    $('#eKind').onchange = e => { it.kind = e.target.value; it.kindManual = true; if (confirm('¿Aplicar sugerencias para este tipo?')) { applySuggest(it); it.edited = false; } save(); renderTypes(); };
+    $('#eSuggest').onclick = () => { applySuggest(it); save(); renderTypes(); toast('Valores sugeridos aplicados'); };
+    $('#eDup').onclick = async () => {
+      const nm = await promptName('Duplicar item', 'Nuevo classname (ej. AR15_Tan):', it.name + '_2', v => S.items[key(v)] ? 'Ese classname ya existe' : null);
+      if (!nm) return;
+      const c = clone(it); c.name = nm; c.isNew = true; c.source = 'duplicado de ' + it.name;
+      S.items[key(nm)] = c; selType = key(nm); save(); renderTypes();
+    };
+  }
+  let dl; function debounceList() { clearTimeout(dl); dl = setTimeout(renderTypeList, 400); }
+
+  $('#btnBulkApply').onclick = () => {
+    if (!checked.size) return toast('No hay seleccionados');
+    const nom = $('#bNominal').value, mn = $('#bMin').value, lt = $('#bLifetime').value, cat = $('#bCategory').value, mult = +$('#bMult').value;
+    for (const k of checked) {
+      const it = S.items[k]; if (!it) continue;
+      if (!it.type) applySuggest(it);
+      const t = it.type;
+      if (nom !== '') t.nominal = +nom;
+      if (mn !== '') t.min = +mn;
+      if (lt) t.lifetime = +lt;
+      if (cat) t.category = cat;
+      if (mult > 0) { t.nominal = Math.max(0, Math.round(t.nominal * mult)); t.min = Math.max(0, Math.round(t.min * mult)); }
+      if (bulkUsage.size) t.usage = [...bulkUsage];
+      if (bulkValue.size) t.value = [...bulkValue];
+      it.edited = true;
+    }
+    save(); renderTypes(); toast(`Aplicado a ${checked.size} items`);
+  };
+  $('#btnBulkSuggest').onclick = () => { for (const k of checked) if (S.items[k]) applySuggest(S.items[k]); save(); renderTypes(); toast('Sugerencias aplicadas'); };
+  $('#btnBulkDelete').onclick = () => {
+    if (!checked.size || !confirm(`¿Quitar ${checked.size} items del proyecto?`)) return;
+    for (const k of checked) delete S.items[k];
+    checked.clear(); save(); renderTypes();
+  };
+
+  // ---------- SPAWNABLE ----------
+  $('#spawnSearch').oninput = renderSpawnList;
+  $('#spawnOnly').onchange = renderSpawnList;
+  function renderSpawn() { renderSpawnList(); renderSpawnEditor(); }
+  function renderSpawnList() {
+    const q = key($('#spawnSearch').value.trim());
+    const only = $('#spawnOnly').checked;
+    const list = itemsArr().filter(it => (!q || key(it.name).includes(q)) && (!only || it.spawn));
+    $('#spawnList').innerHTML = list.slice(0, 1500).map(it => `<div class="li ${selSpawn === key(it.name) ? 'sel' : ''}" data-k="${esc(key(it.name))}">
+      <span class="nm">${esc(it.name)}</span>${it.spawn ? '<span class="badge new">spawnable</span>' : ''}<span class="badge">${esc(D.KIND_ES[it.kind] || '')}</span></div>`).join('') ||
+      '<div class="li muted">Sin items</div>';
+  }
+  $('#spawnList').onclick = e => { const li = e.target.closest('.li'); if (!li || !li.dataset.k) return; selSpawn = li.dataset.k; renderSpawn(); };
+  $('#btnSpawnAuto').onclick = () => {
+    let n = 0;
+    for (const it of Object.values(S.items)) {
+      if (!it.isNew || it.spawn) continue;
+      if (['rifle', 'pistol', 'launcher', 'vehicle', 'container'].includes(it.kind)) {
+        const sp = D.suggestSpawnable(it, S.items);
+        if (sp.attachments.length || sp.hoarder || it.kind === 'vehicle') { it.spawn = sp; n++; }
+      }
+    }
+    save(); renderSpawn(); toast(`${n} spawnable generados`);
+  };
+
+  function groupHtml(kind, g, gi) {
+    return `<div class="group" data-kind="${kind}" data-gi="${gi}">
+      <div class="gi"><b>${kind === 'attachments' ? 'Accesorios' : 'Cargo'} #${gi + 1}</b>
+        ${g.preset ? `<span class="muted">preset: ${esc(g.preset)}</span>` : `
+        <label class="small">Probabilidad del grupo <input type="number" step="0.05" min="0" max="1" data-g="chance" value="${esc(g.chance)}"></label>`}
+        <button data-act="delg" class="danger">✕</button></div>
+      ${g.preset ? '' : g.items.map((i, ii) => `<div class="gi" data-ii="${ii}">
+        <input type="text" data-i="name" value="${esc(i.name)}" list="dlItems">
+        <input type="number" step="0.05" min="0" max="1" data-i="chance" value="${esc(i.chance)}">
+        <button data-act="deli">✕</button></div>`).join('') + `<button data-act="addi">+ item</button>`}
+    </div>`;
+  }
+  function renderSpawnEditor() {
+    const el = $('#spawnEditor');
+    const _st = el.scrollTop; requestAnimationFrame(() => { el.scrollTop = _st; });
+    const it = S.items[selSpawn];
+    if (!it) { el.innerHTML = '<p class="muted">Selecciona un item para configurar sus accesorios, cargo y daño al aparecer.</p>'; return; }
+    if (!it.spawn) {
+      el.innerHTML = `<div class="ed-head"><h2>${esc(it.name)}</h2></div>
+        <p class="muted">Este item no tiene entrada en cfgspawnabletypes.xml.</p>
+        <div class="row"><button id="spSuggest" class="primary">✨ Crear con sugerencias</button><button id="spEmpty">Crear vacío</button></div>`;
+      $('#spSuggest').onclick = () => { it.spawn = D.suggestSpawnable(it, S.items); save(); renderSpawn(); };
+      $('#spEmpty').onclick = () => { it.spawn = { damageMin: 0, damageMax: 0.5, hoarder: false, attachments: [], cargo: [] }; save(); renderSpawn(); };
+      return;
+    }
+    const s = it.spawn;
+    const dl = [...new Set([...Object.values(S.items).map(i => i.name), ...Object.values(D.SLOT_ITEMS).flat(), ...(it.magazines || [])])];
+    el.innerHTML = `
+      <div class="ed-head"><h2>${esc(it.name)}</h2>
+        <button id="spRe">✨ Re-sugerir</button><button id="spDel" class="danger">Quitar spawnable</button></div>
+      ${(it.attachments || []).length ? `<div class="notes">Slots del arma/vehículo (del config): ${it.attachments.map(esc).join(', ')}${(it.magazines || []).length ? '<br>Cargadores compatibles: ' + it.magazines.map(esc).join(', ') : ''}</div>` : ''}
+      <div class="fields">
+        <label>Daño mínimo (0-1)<input type="number" step="0.05" min="0" max="1" id="spDmin" value="${esc(s.damageMin)}"></label>
+        <label>Daño máximo (0-1)<input type="number" step="0.05" min="0" max="1" id="spDmax" value="${esc(s.damageMax)}"></label>
+        <label style="flex-direction:row;align-items:center;gap:6px;margin-top:18px"><input type="checkbox" id="spHoard" ${s.hoarder ? 'checked' : ''}> hoarder (guarda loot)</label>
+      </div>
+      <p class="muted small">Daño 0 = prístino, 0.5 = gastado, 0.7+ = dañado. Cada grupo tiene probabilidad de salir; dentro del grupo se elige UN item según su probabilidad.</p>
+      <h3>Accesorios (attachments)</h3>
+      <div id="spAtt">${s.attachments.map((g, gi) => groupHtml('attachments', g, gi)).join('')}</div>
+      <button data-add="attachments">+ grupo de accesorios</button>
+      <h3>Cargo (dentro del inventario)</h3>
+      <div id="spCargo">${s.cargo.map((g, gi) => groupHtml('cargo', g, gi)).join('')}</div>
+      <button data-add="cargo">+ grupo de cargo</button>
+      <datalist id="dlItems">${dl.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <h3>Vista XML</h3>
+      <pre class="preview" id="spXml"></pre>`;
+    const refresh = () => { $('#spXml').textContent = X.spawnableFile([it]).split('\n').slice(2, -2).join('\n'); save(); };
+    refresh();
+    $('#spDmin').oninput = e => { s.damageMin = +e.target.value; refresh(); };
+    $('#spDmax').oninput = e => { s.damageMax = +e.target.value; refresh(); };
+    $('#spHoard').onchange = e => { s.hoarder = e.target.checked; refresh(); };
+    $('#spRe').onclick = () => { if (confirm('¿Reemplazar con sugerencias?')) { it.spawn = D.suggestSpawnable(it, S.items); save(); renderSpawnEditor(); } };
+    $('#spDel').onclick = () => { it.spawn = null; save(); renderSpawn(); };
+    $$('[data-add]', el).forEach(b => b.onclick = () => { s[b.dataset.add].push({ chance: 0.5, items: [{ name: '', chance: 1 }] }); save(); renderSpawnEditor(); });
+    el.oninput = e => {
+      const g = e.target.closest('.group'); if (!g) return;
+      const grp = s[g.dataset.kind][+g.dataset.gi];
+      if (e.target.dataset.g) grp.chance = +e.target.value;
+      const row = e.target.closest('[data-ii]');
+      if (row && e.target.dataset.i) {
+        const itm = grp.items[+row.dataset.ii];
+        itm[e.target.dataset.i] = e.target.dataset.i === 'name' ? e.target.value.trim() : +e.target.value;
+      }
+      refresh();
+    };
+    el.onclick = e => {
+      const act = e.target.dataset.act; if (!act) return;
+      const g = e.target.closest('.group'); const arr = s[g.dataset.kind]; const grp = arr[+g.dataset.gi];
+      if (act === 'delg') arr.splice(+g.dataset.gi, 1);
+      if (act === 'addi') grp.items.push({ name: '', chance: 1 });
+      if (act === 'deli') grp.items.splice(+e.target.closest('[data-ii]').dataset.ii, 1);
+      save(); renderSpawnEditor();
+    };
+  }
+
+  // ---------- EVENTOS ----------
+  function newEvent(name, children) {
+    return {
+      name, nominal: 3, min: 1, max: 5, lifetime: 300, restock: 0, saferadius: 500, distanceradius: 500, cleanupradius: 200,
+      secondary: '', flags: { deletable: 0, init_random: 0, remove_damaged: 1 }, position: 'fixed', limit: 'mixed', active: 1,
+      children: children || []
+    };
+  }
+  $('#btnNewEvent').onclick = async () => {
+    const nm = await promptName('Nuevo evento', 'Nombre (ej. VehicleAvionetas, StaticHeliCrash, ItemAirdrop):', 'Vehicle', v => S.events.some(e => e.name === v) ? 'Ya existe un evento con ese nombre' : null);
+    if (!nm) return;
+    S.events.push(newEvent(nm)); S.positions[nm] = S.positions[nm] || []; selEvent = nm; save(); renderEvents();
+  };
+  $('#btnVehEvents').onclick = () => openVehicleWizard();
+  $('#btnWizard').onclick = () => openVehicleWizard();
+  const _oldVeh = () => {
+    const c = ctx(); let n = 0;
+    for (const it of Object.values(S.items)) {
+      if (it.kind !== 'vehicle' || !it.isNew || c.eventChildren.has(key(it.name))) continue;
+      const nm = 'Vehicle' + it.name.replace(/[^A-Za-z0-9_]/g, '');
+      if (S.events.some(e => e.name === nm)) continue;
+      S.events.push(newEvent(nm, [{ type: it.name, min: 1, max: 3, lootmin: 0, lootmax: 0 }]));
+      if (!S.positions[nm]) S.positions[nm] = [];
+      n++;
+    }
+    save(); renderEvents();
+    toast(n ? `${n} eventos de vehículo creados. Agrega posiciones en el mapa.` : 'No hay vehículos nuevos sin evento');
+  };
+  function renderEvents() {
+    $('#eventList').innerHTML = S.events.map(e => {
+      const np = (S.positions[e.name] || []).length;
+      const needPos = e.position === 'fixed' && !np && /^vehicle/i.test(e.name);
+      return `<div class="li ${selEvent === e.name ? 'sel' : ''}" data-n="${esc(e.name)}">
+      <span class="nm">${esc(e.name)}</span>${e.active ? '' : '<span class="badge">inactivo</span>'}
+      ${needPos ? '<span class="badge warn">sin posiciones</span>' : ''}<span class="badge">${esc(e.nominal)}</span></div>`;
+    }).join('') || '<div class="li muted">Sin eventos. Importa tu events.xml o crea uno.</div>';
+    renderEventEditor();
+  }
+  $('#eventList').onclick = e => { const li = e.target.closest('.li'); if (!li || !li.dataset.n) return; selEvent = li.dataset.n; renderEvents(); };
+
+  function renderEventEditor() {
+    const el = $('#eventEditor');
+    const _st = el.scrollTop; requestAnimationFrame(() => { el.scrollTop = _st; });
+    const ev = S.events.find(e => e.name === selEvent);
+    if (!ev) { el.innerHTML = '<p class="muted">Los eventos controlan vehículos, helis caídos, animales, etc. Selecciona o crea uno.</p>'; return; }
+    const pos = S.positions[ev.name] || (S.positions[ev.name] = []);
+    const vehOpts = [...new Set([...Object.values(S.items).map(i => i.name), ...D.VANILLA_VEHICLES])];
+    const numF = (k, label, tip) => `<label title="${esc(tip || '')}">${label}<input type="number" step="any" data-e="${k}" value="${esc(ev[k])}"></label>`;
+    el.innerHTML = `
+      <div class="ed-head"><h2>${esc(ev.name)}</h2>
+        <button id="evRen">Renombrar</button><button id="evDel" class="danger">Borrar</button></div>
+      ${(() => { const w = []; const unk = ev.children.filter(c => c.type && !S.items[key(c.type)] && !VANILLA_OK.has(key(c.type))).map(c => c.type);
+        if (unk.length) w.push('No encuentro estos classnames en tus PBO ni en tu types.xml: ' + unk.map(esc).join(', ') + '. Si no existen en el servidor no van a salir.');
+        if (ev.active && ev.position === 'fixed' && !pos.length) w.push('Sin posiciones: este evento no va a aparecer. Agrégalas abajo con iZurvive.');
+        if (pos.length && ev.nominal > pos.length) w.push(`Nominal (${esc(ev.nominal)}) es mayor que las posiciones (${pos.length}): como máximo saldrán ${pos.length}.`);
+        if (ev.children.length > 1 && ev.children.some(c => c.min > 0)) w.push('Con varios modelos, pon min = 0 en cada child para que salga uno al azar en cada posición.');
+        return w.length ? `<div class="warns">⚠ ${w.join('<br>⚠ ')}</div>` : ''; })()}
+      <div class="notes">💡 Vehículos: nominal = cuántos hay en el mapa. Necesitan posiciones (cfgeventspawns.xml) si position = fixed. Para que no aparezcan arruinados deja remove_damaged = 1.</div>
+      <div class="fields">
+        ${numF('nominal', 'Nominal', 'Cantidad objetivo')}${numF('min', 'Min')}${numF('max', 'Max')}
+        ${numF('lifetime', 'Lifetime evento (seg)', 'Tiempo antes de re-evaluar el evento')}${numF('restock', 'Restock (seg)')}
+        ${numF('saferadius', 'Safe radius', 'No spawnea cerca de jugadores')}${numF('distanceradius', 'Distance radius', 'Distancia entre spawns')}${numF('cleanupradius', 'Cleanup radius')}
+        <label>Position<select data-e="position">${['fixed', 'player', 'uniform'].map(o => `<option ${o === ev.position ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+        <label>Limit<select data-e="limit">${['child', 'mixed', 'custom', 'parent'].map(o => `<option ${o === ev.limit ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+        <label>Secondary<input type="text" data-e="secondary" value="${esc(ev.secondary)}" placeholder="ej. InfectedArmy"></label>
+      </div>
+      <div class="flags" style="margin-top:8px">
+        <label><input type="checkbox" data-ef="deletable" ${ev.flags.deletable ? 'checked' : ''}> deletable</label>
+        <label><input type="checkbox" data-ef="init_random" ${ev.flags.init_random ? 'checked' : ''}> init_random</label>
+        <label><input type="checkbox" data-ef="remove_damaged" ${ev.flags.remove_damaged ? 'checked' : ''}> remove_damaged</label>
+        <label><input type="checkbox" id="evActive" ${ev.active ? 'checked' : ''}> <b>activo</b></label>
+      </div>
+      <h3>Children (qué spawnea)</h3>
+      <table class="pos"><tr><th>type</th><th>min</th><th>max</th><th>lootmin</th><th>lootmax</th><th></th></tr>
+      ${ev.children.map((c, i) => `<tr data-ci="${i}"><td><input data-c="type" value="${esc(c.type)}" list="dlVeh" style="width:200px"></td>
+        <td><input type="number" step="any" data-c="min" value="${esc(c.min)}"></td><td><input type="number" step="any" data-c="max" value="${esc(c.max)}"></td>
+        <td><input type="number" step="any" data-c="lootmin" value="${esc(c.lootmin)}"></td><td><input type="number" step="any" data-c="lootmax" value="${esc(c.lootmax)}"></td>
+        <td><button data-cdel="${i}">✕</button></td></tr>`).join('')}</table>
+      <button id="evAddChild">+ child</button>
+      <datalist id="dlVeh">${vehOpts.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <h3>Posiciones (cfgeventspawns.xml) — ${pos.length}</h3>
+      <div class="mapwrap">
+        ${S.map === 'chernarus' ? mapSvg({ points: pos }) : '<p class="muted">Mapa visual solo para Chernarus; agrega coordenadas a mano.</p>'}
+        <div style="flex:1;min-width:260px">
+          <p class="muted small">${S.map === 'chernarus' ? 'Vista rápida (aproximada): clic para agregar. Para coordenadas exactas usa el botón de iZurvive.' : ''}</p>
+          <table class="pos"><tr><th>x</th><th>z</th><th>a (ángulo)</th><th></th></tr>
+          ${pos.map((p, i) => `<tr data-pi="${i}"><td><input type="number" step="any" data-p="x" value="${esc(p.x)}"></td><td><input type="number" step="any" data-p="z" value="${esc(p.z)}"></td><td><input type="number" step="any" data-p="a" value="${esc(p.a || 0)}"></td><td><button data-pdel="${i}">✕</button></td></tr>`).join('')}
+          </table>
+          <div class="row"><button id="evIz" class="primary">🗺️ Agregar con iZurvive (coordenadas exactas)</button></div>
+          <div class="row"><textarea id="evPaste" rows="2" style="flex:1" placeholder="Pegar coordenadas: 11460/7396 (varias líneas OK)"></textarea><button id="evPasteBtn">Agregar</button></div>
+          <div class="row"><button id="evAddPos">+ posición manual</button><button id="evClrPos" class="danger">Borrar todas</button></div>
+        </div>
+      </div>`;
+    const sv = () => { save(); };
+    $$('[data-e]', el).forEach(i => i.onchange = () => { ev[i.dataset.e] = i.type === 'number' ? +i.value : i.value; sv(); renderEventsListOnly(); });
+    $$('[data-ef]', el).forEach(i => i.onchange = () => { ev.flags[i.dataset.ef] = i.checked ? 1 : 0; sv(); });
+    $('#evActive').onchange = e => { ev.active = e.target.checked ? 1 : 0; sv(); renderEventsListOnly(); };
+    $$('[data-c]', el).forEach(i => i.onchange = () => { const c = ev.children[+i.closest('tr').dataset.ci]; c[i.dataset.c] = i.dataset.c === 'type' ? i.value.trim() : +i.value; sv(); });
+    $$('[data-cdel]', el).forEach(b => b.onclick = () => { ev.children.splice(+b.dataset.cdel, 1); sv(); renderEventEditor(); });
+    $('#evAddChild').onclick = () => { ev.children.push({ type: '', min: 1, max: 3, lootmin: 0, lootmax: 0 }); sv(); renderEventEditor(); };
+    $$('[data-p]', el).forEach(i => i.onchange = () => { pos[+i.closest('tr').dataset.pi][i.dataset.p] = +i.value; sv(); renderEventEditor(); });
+    $$('[data-pdel]', el).forEach(b => b.onclick = () => { pos.splice(+b.dataset.pdel, 1); sv(); renderEvents(); });
+    $('#evIz').onclick = () => openIz(ev.name);
+    $('#evPasteBtn').onclick = () => {
+      const pts = parseCoords($('#evPaste').value);
+      if (!pts.length) return toast('No encontré coordenadas. Formato: 11460/7396');
+      pts.forEach(p => pos.push(p)); sv(); renderEvents(); toast(`${pts.length} posiciones agregadas`);
+    };
+    $('#evPaste').onpaste = e => setTimeout(() => $('#evPasteBtn').click(), 0);
+    $('#evAddPos').onclick = () => { pos.push({ x: 7500, z: 7500, a: 0 }); sv(); renderEvents(); };
+    $('#evClrPos').onclick = () => { if (confirm('¿Borrar todas las posiciones?')) { pos.length = 0; sv(); renderEvents(); } };
+    const svg = $('svg[data-map]', el);
+    if (svg) svg.onclick = e2 => { const p = svgCoord(svg, e2); pos.push({ x: p.x, z: p.z, a: 0 }); sv(); renderEvents(); };
+    $('#evDel').onclick = () => { if (!confirm('¿Borrar evento?')) return; S.events = S.events.filter(e => e !== ev); delete S.positions[ev.name]; selEvent = null; sv(); renderEvents(); };
+    $('#evRen').onclick = async () => {
+      const nm = await promptName('Renombrar evento', 'Nuevo nombre:', ev.name, v => v !== ev.name && S.events.some(e => e.name === v) ? 'Ya existe un evento con ese nombre' : null);
+      if (!nm || nm === ev.name) return;
+      S.positions[nm] = S.positions[ev.name] || []; delete S.positions[ev.name];
+      ev.name = nm; selEvent = nm; sv(); renderEvents();
+    };
+  }
+  function renderEventsListOnly() {
+    const keep = selEvent; renderEvents.call(null); selEvent = keep;
+  }
+
+  // ---------- iZurvive ----------
+  function parseCoords(text) {
+    const out = [];
+    if (!text) return out;
+    const ok = v => isFinite(v) && v >= 0 && v <= 25600;
+    for (const m of text.matchAll(/<pos[^>]*x="([\d.]+)"[^>]*z="([\d.]+)"(?:[^>]*a="(-?[\d.]+)")?/gi)) out.push({ x: +m[1], z: +m[2], a: +(m[3] || 0) });
+    text = text.replace(/<pos[^>]*>/gi, ' ');
+    for (const m of text.matchAll(/location=([\d.]+)[;,]([\d.]+)/gi)) out.push({ x: +m[1], z: +m[2], a: 0 });
+    text = text.replace(/\S*location=[^\s]*/gi, ' ');
+    for (const line of text.split(/\r?\n/)) {
+      const nums = (line.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      if (nums.length === 2 && ok(nums[0]) && ok(nums[1])) out.push({ x: nums[0], z: nums[1], a: 0 });
+      else if (nums.length === 3 && ok(nums[0]) && ok(nums[2])) out.push({ x: nums[0], z: nums[2], a: 0 }); // x y z (y = altura)
+    }
+    return out.filter(p => ok(p.x) && ok(p.z));
+  }
+  let izEvent = null;
+  function openIz(evName) {
+    izEvent = evName;
+    $('#izTarget').textContent = evName;
+    const panel = $('#izPanel'); panel.hidden = false;
+    const mapId = { enoch: 'livonia', sakhal: 'sakhal' }[S.map] || 'chernarusplus';
+    $('#izMap').value = mapId;
+    loadIz(mapId);
+    if (window.dzapi && window.dzapi.clipWatch) {
+      window.dzapi.onClip(onClipText);
+      window.dzapi.clipWatch($('#izCapture').checked);
+    }
+  }
+  function loadIz(mapId) {
+    const url = 'https://www.izurvive.com/' + mapId;
+    const body = $('#izBody');
+    if (window.dzapi && window.dzapi.hasWebview) {
+      body.innerHTML = `<webview src="${url}" partition="persist:izurvive" allowpopups="false"></webview>`;
+    } else {
+      body.innerHTML = `<div class="fallback"><p>En la versión de navegador no se puede incrustar iZurvive.</p>
+        <p><a href="${url}" target="_blank" style="color:var(--acc)">Abrir iZurvive en otra pestaña</a>, presiona Ctrl+C sobre el punto y pega aquí:</p>
+        <textarea id="izPaste" rows="4" placeholder="11460/7396"></textarea><button id="izPasteBtn" class="primary">Agregar</button></div>`;
+      $('#izPasteBtn').onclick = () => onClipText($('#izPaste').value);
+    }
+    $('#izStatus').textContent = '';
+  }
+  function onClipText(text) {
+    const pts = parseCoords(text);
+    const ev = S.events.find(e => e.name === izEvent);
+    if (!pts.length || !ev) return;
+    const pos = S.positions[ev.name] || (S.positions[ev.name] = []);
+    for (const p of pts) pos.push({ x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10, a: p.a || 0 });
+    save();
+    $('#izStatus').textContent = `✔ ${pts.map(p => p.x + ' / ' + p.z).join(', ')} → ${pos.length} posiciones`;
+    $('#izStatus').classList.remove('flash'); void $('#izStatus').offsetWidth; $('#izStatus').classList.add('flash');
+    if (selEvent === ev.name && $('#tab-events').classList.contains('active')) renderEvents();
+  }
+  $('#izMap').onchange = e => loadIz(e.target.value);
+  $('#izCapture').onchange = e => { if (window.dzapi && window.dzapi.clipWatch) window.dzapi.clipWatch(e.target.checked); };
+  $('#izClose').onclick = () => {
+    $('#izPanel').hidden = true; $('#izBody').innerHTML = ''; izEvent = null;
+    if (window.dzapi && window.dzapi.clipWatch) window.dzapi.clipWatch(false);
+  };
+
+  // ---------- PERSISTENCIA ----------
+  function renderPersist() {
+    const vehicles = itemsArr().filter(i => i.kind === 'vehicle');
+    const DAY = 86400;
+    $('#vehPersist').innerHTML = vehicles.length ? vehicles.map(v => {
+      if (!v.type) applySuggest(v);
+      const d = Math.round(v.type.lifetime / DAY * 10) / 10;
+      return `<div class="pers" data-k="${esc(key(v.name))}"><span class="nm">${esc(v.name)} ${v.isNew ? '<span class="badge new">nuevo</span>' : ''}</span>
+        <input type="range" min="1" max="60" step="1" value="${esc(Math.min(60, Math.max(1, Math.round(d))))}"><span>${d} días</span></div>`;
+    }).join('') + `<div class="row"><label>Todos los vehículos a <input type="number" step="any" id="allVehDays" value="45" min="1" style="width:70px"> días</label><button id="btnAllVeh">Aplicar</button></div>` :
+      '<p class="muted">No hay vehículos en el proyecto. Importa tu types.xml o un PBO de vehículo.</p>';
+    $$('#vehPersist .pers').forEach(row => {
+      const r = $('input', row);
+      r.oninput = () => { const it = S.items[row.dataset.k]; it.type.lifetime = +r.value * DAY; $('span:last-child', row).textContent = r.value + ' días'; save(); };
+    });
+    const b = $('#btnAllVeh');
+    if (b) b.onclick = () => { const d = +$('#allVehDays').value; for (const v of vehicles) v.type.lifetime = d * DAY; save(); renderPersist(); toast('Lifetime de vehículos actualizado'); };
+
+    $('#groupPersist').innerHTML = D.PERSIST_GROUPS.map(g => {
+      const found = g.names.map(n => S.items[key(n)]).filter(Boolean);
+      const cur = found.length ? Math.round(found[0].type.lifetime / DAY) : Math.round(g.def / DAY);
+      return `<div class="pers" data-g="${g.id}"><span>${g.label}<br><span class="muted small">${found.length}/${g.names.length} en tu types.xml</span></span>
+        <input type="range" min="1" max="60" value="${esc(cur)}"><span>${cur} días</span></div>`;
+    }).join('');
+    $$('#groupPersist .pers').forEach(row => {
+      const g = D.PERSIST_GROUPS.find(x => x.id === row.dataset.g);
+      const r = $('input', row);
+      r.oninput = () => { $('span:last-child', row).textContent = r.value + ' días'; };
+      r.onchange = () => {
+        const found = g.names.map(n => S.items[key(n)]).filter(i => i && i.type);
+        if (!found.length) { toast('Importa tu types.xml primero para cambiar estos items vanilla'); return; }
+        for (const it of found) it.type.lifetime = +r.value * DAY;
+        save(); toast(`${found.length} items actualizados a ${r.value} días`);
+      };
+    });
+
+    $('#globals').innerHTML = D.GLOBALS.map(([n, type, def, desc]) => {
+      const v = S.globals[n] ?? def;
+      return `<span class="gn">${n}</span><input type="number" step="${type ? 0.01 : 1}" data-gv="${n}" value="${esc(v)}" class="${+v !== +def ? 'changed' : ''}">
+        <span class="gd">${esc(desc)} · vanilla: ${def}</span>`;
+    }).join('');
+    $$('[data-gv]').forEach(i => i.oninput = () => {
+      S.globals[i.dataset.gv] = +i.value;
+      const def = D.GLOBALS.find(g => g[0] === i.dataset.gv)[2];
+      i.classList.toggle('changed', +i.value !== +def); save();
+    });
+  }
+  $('#btnGlobReset').onclick = () => { for (const [n, , v] of D.GLOBALS) S.globals[n] = v; save(); renderPersist(); };
+
+  // ---------- EXPORTAR ----------
+  const FILES = [
+    ['types', 'types.xml'], ['spawn', 'cfgspawnabletypes.xml'], ['events', 'events.xml'],
+    ['eventspawns', 'cfgeventspawns.xml'], ['globals', 'globals.xml']
+  ];
+  function buildFile(id) {
+    const arr = itemsArr();
+    const mode = $('input[name=typesMode]:checked').value;
+    const filt = mode === 'new' ? arr.filter(i => i.isNew) : arr;
+    if (id === 'types') return X.typesFile(filt);
+    if (id === 'spawn') return X.spawnableFile(filt);
+    const newNames = new Set(arr.filter(i => i.isNew).map(i => key(i.name)));
+    const evs = mode === 'new' ? S.events.filter(e => e.children.some(c => newNames.has(key(c.type)))) : S.events;
+    if (id === 'events') return X.eventsFile(evs);
+    if (id === 'eventspawns') {
+      if (mode !== 'new') return X.eventSpawnsFile(S.positions);
+      const pos = {}; for (const e of evs) if ((S.positions[e.name] || []).length) pos[e.name] = S.positions[e.name];
+      return X.eventSpawnsFile(pos);
+    }
+    if (id === 'globals') return X.globalsFile(S.globals, D.GLOBALS.map(g => [g[0], g[1]]));
+  }
+  function fileName(id) {
+    const mode = $('input[name=typesMode]:checked').value;
+    const base = FILES.find(f => f[0] === id)[1];
+    if (mode !== 'new') return base;
+    return { types: 'types_mods.xml', spawn: 'cfgspawnabletypes_mods.xml', events: 'mods_events.xml', eventspawns: 'cfgeventspawns_mods.xml', globals: 'globals.xml' }[id];
+  }
+  // ¿Es seguro reemplazar el archivo del servidor con este?
+  function isSafe(id) {
+    const mode = $('input[name=typesMode]:checked').value;
+    if (mode === 'new') return id !== 'globals' || !!S.imported.globals;
+    return !!({ types: S.importedTypes, spawn: S.imported.spawnable, events: S.imported.events, eventspawns: S.imported.eventspawns, globals: S.imported.globals })[id];
+  }
+  const UNSAFE_MSG = {
+    types: 'no importaste tu types.xml: perderías TODO el loot vanilla',
+    spawn: 'no importaste tu cfgspawnabletypes.xml: las armas y carros vanilla saldrían sin accesorios',
+    events: 'no importaste tu events.xml: desaparecerían los carros, helis y animales vanilla',
+    eventspawns: 'no importaste tu cfgeventspawns.xml: los vehículos vanilla se quedarían sin lugar donde aparecer',
+    globals: 'no importaste tu globals.xml: se pondrían los valores vanilla'
+  };
+  function renderExport() {
+    const c = ctx();
+    const arr = Object.values(S.items);
+    const warnItems = arr.filter(i => D.validate(i, c).length);
+    const ws = [];
+    if (warnItems.length) ws.push(`${warnItems.length} items tienen avisos (revisa en Types → filtro "Con avisos").`);
+    const vehNoEv = arr.filter(i => i.kind === 'vehicle' && i.isNew && !c.eventChildren.has(key(i.name)));
+    if (vehNoEv.length) ws.push(`Vehículos sin evento: ${vehNoEv.map(v => v.name).join(', ')}`);
+    const evNoPos = S.events.filter(e => e.position === 'fixed' && e.active && /^vehicle/i.test(e.name) && !(S.positions[e.name] || []).length);
+    if (evNoPos.length) ws.push(`Eventos de vehículo sin posiciones: ${evNoPos.map(e => e.name).join(', ')} (si exportas cfgeventspawns.xml completo, asegúrate de haber importado el tuyo).`);
+    const unsafe = FILES.filter(([id]) => !isSafe(id)).map(([id]) => fileName(id));
+    if (unsafe.length && $('input[name=typesMode]:checked').value === 'full') ws.push(`No reemplaces en el servidor: ${unsafe.join(', ')}. No importaste los originales, así que solo tendrían lo tuyo. Usa 📦 Paquete de mod (recomendado) o importa primero tus archivos del servidor.`);
+    const unk = unknownNames();
+    if (unk.length) ws.push(`Classnames que no están en ningún PBO importado ni en tu types.xml: ${unk.slice(0, 15).join(', ')}${unk.length > 15 ? '…' : ''}. Si no existen en el servidor, no van a salir (y dan error en el log).`);
+    const md = missingDeps();
+    if (md.length) ws.push(`Falta importar el mod base: ${[...new Set(md.map(d => d.needs))].join(', ')} (para detectar todas las piezas de los vehículos).`);
+    $('#exportWarn').innerHTML = ws.length ? `<div class="warns">⚠ ${ws.map(esc).join('<br>⚠ ')}</div>` : '<div class="notes">✔ Todo se ve bien.</div>';
+    $('#exportTabs').innerHTML = FILES.map(([id, n]) => `<button data-x="${id}" class="${id === exportCur ? 'active' : ''}">${fileName(id)}</button>`).join('');
+    $$('#exportTabs button').forEach(b => b.onclick = () => { exportCur = b.dataset.x; renderExport(); });
+    const txt = buildFile(exportCur);
+    $('#exportPreview').textContent = txt.length > 400000 ? txt.slice(0, 400000) + '\n… (vista recortada, el archivo se guarda completo)' : txt;
+    if ($('input[name=typesMode]:checked').value === 'new' && exportCur === 'types') {
+      $('#exportWarn').insertAdjacentHTML('beforeend', `<div class="notes">Para usar <b>types_mods.xml</b> como archivo aparte: ponlo en una carpeta (ej. <code>db/latinos</code>) y agrega en <code>cfgeconomycore.xml</code>:<br><code>&lt;ce folder="db/latinos"&gt;&lt;file name="types_mods.xml" type="types" /&gt;&lt;/ce&gt;</code></div>`);
+    }
+  }
+  $$('input[name=typesMode]').forEach(r => r.onchange = renderExport);
+  $('#btnCopy').onclick = async () => { try { await navigator.clipboard.writeText(buildFile(exportCur)); toast('Copiado'); } catch (e) { toast('No se pudo copiar'); } };
+  $('#btnSaveOne').onclick = async () => {
+    if (!isSafe(exportCur)) {
+      const b = await modal('⚠ Cuidado', `<p>Este <b>${esc(fileName(exportCur))}</b> solo tiene lo que está en el proyecto: ${esc(UNSAFE_MSG[exportCur])}.</p><p>No lo uses para <b>reemplazar</b> el del servidor. Para agregar tus mods sin riesgo usa <b>📦 Paquete de mod</b>.</p>`, { okText: 'Guardar igual' });
+      if (!b) return;
+    }
+    saveFile(fileName(exportCur), buildFile(exportCur));
+  };
+  $('#btnSaveAll').onclick = async () => {
+    const ok = FILES.filter(([id]) => isSafe(id)), skip = FILES.filter(([id]) => !isSafe(id));
+    if (!ok.length) return info('Nada seguro para guardar', `<p>No importaste ningún archivo original del servidor, así que reemplazarlos borraría lo vanilla.</p><p>Usa <b>📦 Paquete de mod</b>: guarda tus items en archivos aparte que no tocan nada del servidor.</p>`);
+    if (skip.length) {
+      const b = await modal('Algunos archivos no se guardan', `<p>Se guardan: <b>${ok.map(([id]) => esc(fileName(id))).join(', ')}</b></p><p>Se omiten, para no borrar nada del servidor:</p><ul>${skip.map(([id]) => `<li><b>${esc(fileName(id))}</b>: ${esc(UNSAFE_MSG[id])}</li>`).join('')}</ul>`, { okText: 'Guardar los seguros' });
+      if (!b) return;
+    }
+    const files = ok.map(([id]) => ({ name: fileName(id), content: buildFile(id) }));
+    if (window.dzapi) {
+      const r = await window.dzapi.saveToFolder(files);
+      if (r && r.ok) toast(`Guardados ${files.length} archivos en ${r.folder}`);
+      else if (r && r.error) info('Error', esc(r.error));
+    } else files.forEach(f => saveFile(f.name, f.content));
+  };
+  $('#btnPack').onclick = () => exportPack();
+  async function saveFile(name, content) {
+    if (window.dzapi) {
+      const r = await window.dzapi.saveFile(name, content);
+      if (r && r.ok) toast('Guardado: ' + r.path);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: 'text/xml' }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------- Modal (reemplaza prompt(), que no existe en la app de escritorio) ----------
+  function modal(title, html, opts = {}) {
+    return new Promise(resolve => {
+      const m = $('#modal');
+      $('#mTitle').textContent = title;
+      $('#mBody').innerHTML = html;
+      $('#mOk').textContent = opts.okText || 'Aceptar';
+      $('#mCancel').hidden = !!opts.noCancel;
+      $('.mbox', m).classList.toggle('wide', !!opts.wide);
+      m.hidden = false;
+      const body = $('#mBody');
+      if (opts.onOpen) opts.onOpen(body);
+      const first = $('input:not([type=checkbox]):not([type=radio]),textarea', body);
+      if (first) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
+      const close = v => { m.hidden = true; document.removeEventListener('keydown', onKey); setTimeout(() => { body.onchange = null; body.oninput = null; }, 0); resolve(v); };
+      const ok = () => {
+        if (opts.validate) { const err = opts.validate(body); if (err) { $('#mErr').textContent = err; return; } }
+        close(body);
+      };
+      const onKey = e => { if (e.key === 'Escape') close(null); if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); ok(); } };
+      document.addEventListener('keydown', onKey);
+      $('#mOk').onclick = ok;
+      $('#mCancel').onclick = () => close(null);
+    });
+  }
+  async function promptName(title, label, def, extraCheck) {
+    const b = await modal(title, `<label class="mlabel">${esc(label)}<input id="mName" value="${esc(def || '')}" spellcheck="false"></label><div id="mErr" class="merr"></div>`, {
+      validate: body => {
+        const v = $('#mName', body).value.trim();
+        if (!/^[A-Za-z0-9_]+$/.test(v)) return 'Solo letras, números y _ (sin espacios).';
+        return extraCheck ? extraCheck(v) : null;
+      }
+    });
+    return b ? $('#mName', b).value.trim() : null;
+  }
+  function info(title, html) { return modal(title, html, { noCancel: true, okText: 'Entendido' }); }
+
+  // ---------- Registro de clases entre PBOs (mod base) ----------
+  function registerClasses(r) {
+    for (const c of r.classes || []) {
+      const k = key(c.name), ex = S.classReg[k];
+      S.classReg[k] = ex ? Object.assign(ex, c) : c;
+    }
+    for (const p of r.patches || []) S.patches[p.name] = { requiredAddons: p.requiredAddons, units: p.units };
+  }
+  function chainFor(name) {
+    const chain = []; let cur = key(name), guard = 0;
+    while (cur && guard++ < 40) {
+      chain.push(cur);
+      const c = S.classReg[cur];
+      if (!c || !c.base) break;
+      cur = key(c.base);
+    }
+    return chain;
+  }
+  function inherited(chain, field) {
+    for (const k of chain) { const c = S.classReg[k]; if (c && c[field] !== undefined) return c[field]; }
+    return undefined;
+  }
+  function relinkAll() {
+    let changed = 0;
+    for (const it of Object.values(S.items)) {
+      if (!S.classReg[key(it.name)]) continue;
+      const chain = chainFor(it.name);
+      if (chain.length > (it.chain || []).length) it.chain = chain;
+      for (const f of ['attachments', 'inventorySlot', 'magazines']) { const v = inherited(it.chain, f); if (v && v.length) it[f] = v; }
+      if (!it.displayName) it.displayName = inherited(it.chain, 'displayName') || '';
+      const sec = (S.classReg[key(it.name)] || {}).section || '';
+      const nk = P.classifyChain(it.chain.slice(1).concat(it.chain[0]), sec);
+      if (!it.kindManual && nk !== it.kind) { it.kind = nk; if (!it.edited) applySuggest(it); changed++; }
+    }
+    return changed;
+  }
+  function missingDeps() {
+    const have = new Set(Object.keys(S.patches).map(key));
+    const out = [];
+    for (const [nm, p] of Object.entries(S.patches)) {
+      for (const r of p.requiredAddons || []) {
+        if (/^DZ_/i.test(r) || have.has(key(r))) continue;
+        out.push({ mod: nm, needs: r });
+      }
+    }
+    return out;
+  }
+  function renderDeps() {
+    const md = missingDeps();
+    $('#deps').innerHTML = md.length ? `<div class="warns">⚠ Falta el mod base: ${[...new Set(md.map(d => d.needs))].map(esc).join(', ')}<br><span class="small">Lo piden: ${md.map(d => esc(d.mod)).join(', ')}. Importa también ese PBO para que la app sepa qué piezas lleva el vehículo (ruedas, batería, puertas…).</span></div>` : '';
+  }
+
+  // ---------- Piezas de un vehículo ----------
+  function findParts(v) {
+    const chain = (v.chain && v.chain.length ? v.chain : [key(v.name)]).filter(c => c.length >= 4);
+    const att = (v.attachments || []).map(key);
+    const best = {};
+    for (const p of Object.values(S.items)) {
+      if (p.kind !== 'vehiclepart' || p === v) continue;
+      const pk = key(p.name);
+      let score = 0;
+      for (const c of chain) if (pk.startsWith(c) && c.length > score) score = c.length;
+      const slots = (p.inventorySlot || []).map(key);
+      const slotOk = att.length && slots.some(s => att.includes(s));
+      if (att.length && slots.length && !slotOk) continue;      // no cabe en este vehículo
+      if (!score && !slotOk) continue;
+      if (slotOk) score += 1000;
+      const slotKey = slots[0] || pk.replace(chain.find(c => pk.startsWith(c)) || '', '');
+      if (!best[slotKey] || best[slotKey].score < score) best[slotKey] = { p, score };
+    }
+    const parts = Object.values(best).map(b => b.p);
+    const covered = new Set(parts.flatMap(p => (p.inventorySlot || []).map(key)));
+    const missingSlots = (v.attachments || []).filter(s => !covered.has(key(s)));
+    return { parts, missingSlots };
+  }
+
+  // ---------- Asistente: vehículo completo ----------
+  async function openVehicleWizard(preselect) {
+    const vehicles = itemsArr().filter(i => i.kind === 'vehicle');
+    if (!vehicles.length) return info('Asistente de vehículos', '<p>No hay vehículos en el proyecto. Importa el PBO del vehículo en la pestaña <b>1. Importar</b>.</p><p class="muted">Si importaste uno y no sale aquí, ábrelo en <b>Types</b> y cambia su tipo a <b>Vehículo</b>.</p>');
+    const c = ctx();
+    const pre = new Set((preselect || vehicles.filter(v => v.isNew && !c.eventChildren.has(key(v.name))).map(v => v.name)).map(key));
+    if (!pre.size) vehicles.forEach(v => pre.add(key(v.name)));
+    const rows = vehicles.map(v => {
+      const fp = findParts(v);
+      return `<label class="mcheck"><input type="checkbox" data-v="${esc(v.name)}" ${pre.has(key(v.name)) ? 'checked' : ''}>
+        <b>${esc(v.name)}</b> <span class="muted small">${esc(v.displayName || '')}</span>
+        <span class="small">${fp.parts.length ? '🔩 ' + fp.parts.map(p => esc(p.name)).join(', ') : '<span class="muted">sin piezas detectadas</span>'}</span></label>`;
+    }).join('');
+    const b = await modal('🚗 Asistente: vehículo completo', `
+      <p class="muted small">Crea en un paso: el <b>type</b> (no sale en casas, dura 45 días), el <b>spawnable</b> con sus piezas puestas y el <b>evento</b>. Después solo marcas dónde aparece.</p>
+      <div class="mlist">${rows}</div>
+      <div class="mgrid">
+        <label class="mlabel">¿Cómo salen?
+          <select id="wMode"><option value="one">Un solo evento: en cada posición sale uno al azar</option><option value="each">Un evento por cada vehículo</option></select></label>
+        <label class="mlabel">Nombre del evento<input id="wName" spellcheck="false"></label>
+        <label class="mlabel">¿Cuántos en el mapa a la vez? (por evento)<input id="wNom" type="number" step="1" min="1" value="2"></label>
+      </div>
+      <label class="mcheck"><input type="checkbox" id="wParts" checked> Que salgan con sus piezas puestas (spawnable)</label>
+      <label class="mcheck"><input type="checkbox" id="wSpare" checked> Piezas de repuesto en el mapa (pocas, zonas industriales)</label>
+      <div id="mErr" class="merr"></div>`, {
+      okText: 'Crear todo',
+      onOpen: body => {
+        const upd = () => {
+          const sel = $$('[data-v]:checked', body).map(i => i.dataset.v);
+          const one = $('#wMode', body).value === 'one';
+          $('#wName', body).disabled = !one;
+          if (one && !$('#wName', body).dataset.touched) $('#wName', body).value = sel.length === 1 ? 'Vehicle' + sel[0] : (sel.every(n => /cessna|plane|avion|piper|cub/i.test(n)) ? 'VehicleAvionetas' : 'VehicleNuevos');
+        };
+        $('#wName', body).oninput = e => { e.target.dataset.touched = 1; };
+        body.onchange = upd; upd();
+      },
+      validate: body => {
+        if (!$$('[data-v]:checked', body).length) return 'Marca al menos un vehículo.';
+        if ($('#wMode', body).value === 'one' && !/^[A-Za-z0-9_]+$/.test($('#wName', body).value.trim())) return 'Nombre de evento inválido (solo letras, números y _).';
+        if (!(+$('#wNom', body).value >= 1)) return 'La cantidad debe ser 1 o más.';
+        return null;
+      }
+    });
+    if (!b) return;
+    const sel = $$('[data-v]:checked', b).map(i => S.items[key(i.dataset.v)]);
+    const mode = $('#wMode', b).value, nom = Math.round(+$('#wNom', b).value), withParts = $('#wParts', b).checked, spare = $('#wSpare', b).checked;
+    const report = [];
+    for (const v of sel) {
+      v.kind = 'vehicle';
+      if (!v.edited || !v.type) applySuggest(v);
+      const fp = findParts(v);
+      if (withParts) {
+        const old = v.spawn || {};
+        v.spawn = { damageMin: 0, damageMax: 0.3, hoarder: false, attachments: fp.parts.map(p => ({ chance: 1, items: [{ name: p.name, chance: 1 }] })), cargo: old.cargo || [] };
+      }
+      for (const p of fp.parts) {
+        if (!p.edited || !p.type) applySuggest(p);
+        if (!spare) { p.type.nominal = 0; p.type.min = 0; }
+      }
+      report.push(`<li><b>${esc(v.name)}</b>: ${fp.parts.length} piezas${fp.missingSlots.length ? ` · <span style="color:var(--warn)">sin pieza para: ${fp.missingSlots.map(esc).join(', ')}</span>` : ''}</li>`);
+    }
+    const mkChild = (n, single) => ({ type: n, min: single ? 1 : 0, max: single ? nom : 1, lootmin: 0, lootmax: 0 });
+    const upsert = (name, children) => {
+      let ev = S.events.find(e => e.name === name);
+      if (!ev) { ev = newEvent(name, []); S.events.push(ev); }
+      ev.children = children; ev.nominal = nom; ev.max = nom; ev.min = Math.max(1, Math.min(nom, 1)); ev.active = 1; ev.position = 'fixed'; ev.limit = 'mixed';
+      if (!S.positions[name]) S.positions[name] = [];
+      return ev;
+    };
+    let target;
+    if (mode === 'one') target = upsert($('#wName', b).value.trim(), sel.map(v => mkChild(v.name, sel.length === 1)));
+    else for (const v of sel) target = upsert('Vehicle' + v.name, [mkChild(v.name, true)]);
+    save();
+    selEvent = target.name;
+    showTab('events');
+    const np = (S.positions[target.name] || []).length;
+    await info('✔ Listo', `<ul>${report.join('')}</ul>
+      <p>Evento <b>${esc(target.name)}</b> creado. ${np ? `Ya tiene ${np} posiciones.` : '<b>Falta un paso:</b> marca dónde aparece con el botón verde <b>🗺️ Agregar con iZurvive</b>.'}</p>
+      <p class="muted small">Pon al menos ${nom} posiciones (una por avión/carro a la vez). Si las pones en la misma pista, baja "Distance radius" a 50.</p>`);
+  }
+
+  // ---------- Paquete de mod ----------
+  function leeme(n, files) {
+    return [
+      `COMO INSTALAR EL PAQUETE "${n}"`, '='.repeat(30), '',
+      `1) Sube a  mpmissions/dayzOffline.chernarusplus/db/${n}/ :`,
+      ...files.filter(f => !/cfgeventspawns|LEEME/.test(f)).map(f => '     ' + f), '',
+      '2) En  mpmissions/dayzOffline.chernarusplus/cfgeconomycore.xml , antes de </economycore>, agrega:', '',
+      `    <ce folder="db/${n}">`,
+      `        <file name="types_${n}.xml" type="types" />`,
+      `        <file name="cfgspawnabletypes_${n}.xml" type="spawnabletypes" />`,
+      `        <file name="${n}_events.xml" type="events" />`,
+      '    </ce>', '',
+      `3) Abre  mpmissions/dayzOffline.chernarusplus/cfgeventspawns.xml  (NO esta dentro de db) y pega el contenido`,
+      `   de cfgeventspawns_${n}.xml (los <event> de adentro) antes de la ultima linea </eventposdef>.`,
+      '   Si ya existe un <event> con el mismo nombre, reemplazalo.', '',
+      '4) Reinicia el servidor. Si un vehiculo viejo ocupa la posicion, no saldra el nuevo hasta que lo borres con admin.',
+      ''
+    ].join('\r\n');
+  }
+  async function exportPack() {
+    const items = itemsArr().filter(i => i.type || i.spawn);
+    const groups = {};
+    for (const it of items) { const g = (it.source || 'manual').split(':')[0]; (groups[g] = groups[g] || []).push(it); }
+    const gNames = Object.keys(groups).sort();
+    if (!gNames.length) return info('Paquete de mod', '<p>No hay items en el proyecto.</p>');
+    const b = await modal('📦 Exportar paquete de mod', `
+      <p class="muted small">Guarda solo lo tuyo en archivos aparte. <b>No toca</b> los types.xml, events.xml ni cfgeventspawns.xml del servidor, así no se borra nada.</p>
+      <label class="mlabel">Nombre del paquete (carpeta en db/)<input id="pName" value="${esc(S.lastPack || 'latinos')}" spellcheck="false"></label>
+      <div class="mlist">${gNames.map(g => `<label class="mcheck"><input type="checkbox" data-g="${esc(g)}" ${groups[g].some(i => i.isNew) ? 'checked' : ''}> <b>${esc(g)}</b> <span class="muted small">${groups[g].length} items</span></label>`).join('')}</div>
+      <div id="mErr" class="merr"></div>`, {
+      okText: 'Elegir carpeta y guardar',
+      validate: body => {
+        if (!/^[A-Za-z0-9_]+$/.test($('#pName', body).value.trim())) return 'Nombre inválido (solo letras, números y _).';
+        if (!$$('[data-g]:checked', body).length) return 'Marca al menos un origen.';
+        return null;
+      }
+    });
+    if (!b) return;
+    const n = $('#pName', b).value.trim(); S.lastPack = n;
+    const chosen = $$('[data-g]:checked', b).flatMap(i => groups[i.dataset.g]);
+    const names = new Set(chosen.map(i => key(i.name)));
+    const evs = S.events.filter(e => e.children.some(c => names.has(key(c.type))));
+    const pos = {}; for (const e of evs) if ((S.positions[e.name] || []).length) pos[e.name] = S.positions[e.name];
+    const spawnTxt = X.eventSpawnsFile(pos).split('\n').filter(l => !/^<\?xml|^<\/?eventposdef/.test(l)).join('\n');
+    const files = [
+      { name: `types_${n}.xml`, content: X.typesFile(chosen) },
+      { name: `cfgspawnabletypes_${n}.xml`, content: X.spawnableFile(chosen) },
+      { name: `${n}_events.xml`, content: X.eventsFile(evs) },
+      { name: `cfgeventspawns_${n}.xml`, content: X.eventSpawnsFile(pos) },
+    ];
+    files.push({ name: `LEEME_${n}.txt`, content: leeme(n, files.map(f => f.name)) });
+    save();
+    if (window.dzapi) {
+      const r = await window.dzapi.saveToFolder(files);
+      if (r && r.ok) info('✔ Paquete guardado', `<p>${files.length} archivos en <code>${esc(r.folder)}</code>:</p><ul>${files.map(f => `<li>${esc(f.name)}</li>`).join('')}</ul><p>Sigue los pasos de <b>LEEME_${esc(n)}.txt</b>.</p>${evs.some(e => !(S.positions[e.name] || []).length) ? '<p style="color:var(--warn)">⚠ Hay eventos sin posiciones: no van a aparecer hasta que les pongas.</p>' : ''}`);
+      else if (r && r.error) info('Error', esc(r.error));
+    } else files.forEach(f => saveFile(f.name, f.content));
+  }
+
+  // ---------- classnames desconocidos ----------
+  const VANILLA_OK = new Set([...D.VANILLA_VEHICLES, 'CivilianSedan_Black', 'CivilianSedan_Wine', 'Hatchback_02_Black', 'Hatchback_02_Blue', 'Sedan_02_Red', 'Sedan_02_Grey', 'OffroadHatchback_Blue', 'OffroadHatchback_White', 'Truck_01_Covered_Orange', 'Truck_01_Covered_Blue', 'Offroad_02', 'Boat_01_Black', 'Boat_01_Blue', ...Object.values(D.SLOT_ITEMS).flat()].map(key));
+  function unknownNames() {
+    const out = new Set();
+    const known = n => S.items[key(n)] || VANILLA_OK.has(key(n));
+    for (const e of S.events) for (const c of e.children) if (c.type && !known(c.type)) out.add(c.type);
+    for (const it of Object.values(S.items)) if (it.spawn) for (const g of [...it.spawn.attachments, ...it.spawn.cargo]) for (const i of g.items || []) if (i.name && !known(i.name)) out.add(i.name);
+    return [...out];
+  }
+
+  // ---------- Asistente de exportación (3 pasos) ----------
+  function patchEconomy(text, entries) {
+    const has = n => new RegExp('<file[^>]*name\\s*=\\s*"' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"', 'i').test(text);
+    const missing = entries.filter(e => !has(e.name));
+    if (!missing.length) return { text, added: [] };
+    const lines = missing.map(e => `        <file name="${e.name}" type="${e.type}" />`).join('\n');
+    const m = /<ce\s+folder\s*=\s*"db"\s*>/i.exec(text);
+    let out;
+    if (m) {
+      const close = text.indexOf('</ce>', m.index);
+      const ls = text.lastIndexOf('\n', close) + 1;
+      out = text.slice(0, ls) + lines + '\n' + text.slice(ls);
+    } else {
+      const end = text.lastIndexOf('</economycore>');
+      out = text.slice(0, end) + `    <ce folder="db">\n${lines}\n    </ce>\n` + text.slice(end);
+    }
+    return { text: out, added: missing, addedText: lines };
+  }
+  function patchSpawns(text, posMap) {
+    let out = text; const changes = []; let addedText = '', removedText = '';
+    for (const [name, list] of Object.entries(posMap)) {
+      const nm = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reBlock = new RegExp('[ \\t]*<event\\s+name\\s*=\\s*"' + nm + '"\\s*>[\\s\\S]*?</event>[ \\t]*\\r?\\n?', 'i');
+      const reSelf = new RegExp('[ \\t]*<event\\s+name\\s*=\\s*"' + nm + '"\\s*/>[ \\t]*\\r?\\n?', 'i');
+      let existed = false, old = '';
+      const mb = reBlock.exec(out) || reSelf.exec(out);
+      if (mb) { old = mb[0]; out = out.replace(old, ''); existed = true; removedText += old.replace(/\s+$/, '') + '\n'; }
+      const block = `\t<event name="${name}">\n` + list.map(p => `\t\t<pos x="${(+p.x).toFixed(3)}" z="${(+p.z).toFixed(3)}" a="${(+(p.a || 0)).toFixed(2)}" />`).join('\n') + `\n\t</event>\n`;
+      const end = out.lastIndexOf('</eventposdef>');
+      out = out.slice(0, end) + block + out.slice(end);
+      addedText += block;
+      changes.push({ name, existed, count: list.length });
+    }
+    return { text: out, changes, addedText, removedText };
+  }
+  function xmlError(text) {
+    const doc = new DOMParser().parseFromString(text.replace(/^\uFEFF/, ''), 'application/xml');
+    const e = doc.getElementsByTagName('parsererror')[0];
+    return e ? e.textContent.split('\n')[0] : null;
+  }
+  function stemName(s) { return String(s).replace(/\.(pbo|xml|cpp|bin)$/i, '').replace(/[^A-Za-z0-9_]/g, '_') || 'mods'; }
+
+  async function exportWizard() {
+    if (!window.dzapi || !window.dzapi.pickMission) return info('Exportar', '<p>Exportar al servidor necesita la app de escritorio.</p>');
+    const items = itemsArr().filter(i => i.type || i.spawn);
+    const groups = {};
+    for (const it of items) { const g = (it.source || 'manual').split(':')[0]; (groups[g] = groups[g] || []).push(it); }
+    const gNames = Object.keys(groups).sort();
+    if (!gNames.length) return info('Exportar', '<p>No hay nada para exportar. Importa un PBO primero.</p>');
+    const mis = await getMission('🚀 Exportar');
+    if (!mis) return;
+    const dbHas = new Set((mis.dbList || []).map(key));
+    const evOf = list => { const ns = new Set(list.map(i => key(i.name))); return S.events.filter(e => e.children.some(c => ns.has(key(c.type)))); };
+    const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rmEcoFile = (text, name) => {
+      const re = new RegExp('[ \\t]*<file[^>]*name\\s*=\\s*"' + reEsc(name) + '"[^>]*/>[ \\t]*\\r?\\n?', 'i');
+      const mm = re.exec(text); if (!mm) return { text, line: '' };
+      let t = text.replace(mm[0], '');
+      t = t.replace(/[ \t]*<ce\s+folder\s*=\s*"[^"]*"\s*>\s*<\/ce>[ \t]*\r?\n?/gi, '');
+      return { text: t, line: mm[0].replace(/\s+$/, '') };
+    };
+    const rmSpawn = (text, name) => {
+      const nm = reEsc(name);
+      const re = new RegExp('[ \\t]*<event\\s+name\\s*=\\s*"' + nm + '"\\s*>[\\s\\S]*?</event>[ \\t]*\\r?\\n?|[ \\t]*<event\\s+name\\s*=\\s*"' + nm + '"\\s*/>[ \\t]*\\r?\\n?', 'i');
+      const mm = re.exec(text); if (!mm) return { text, block: '' };
+      return { text: text.replace(mm[0], ''), block: mm[0].replace(/\s+$/, '') };
+    };
+    // nombre sugerido: el que ya usó este trabajo, o uno que ya exista en db con estos items
+    let suggested = S.lastPack || '';
+    const cleanOff = new Set(), cleanOn = new Set(); // lo que el usuario desmarcó / marcó
+    let plan = null;
+
+    function compute(selG, fn) {
+      const chosen = selG.flatMap(g => groups[g]);
+      const evs = evOf(chosen);
+      const writes = [], cards = [], warns = [];
+      const withType = chosen.filter(i => i.type), withSpawn = chosen.filter(i => i.spawn);
+      const ecoEntries = [], ourFiles = [];
+      const addDb = (fname, content, type) => {
+        ourFiles.push(fname);
+        if (type) ecoEntries.push({ name: fname, type });
+        const rep = dbHas.has(key(fname));
+        const origName = Object.keys(mis.dbFiles || {}).find(n => key(n) === key(fname));
+        if (origName && mis.dbFiles[origName] === content) { cards.push(`<div class="chg"><div class="hd">📄 <b>db/${esc(fname)}</b> <span class="muted small">sin cambios</span></div></div>`); return; }
+        writes.push({ rel: 'db/' + fname, content });
+        cards.push(`<details class="chg"><summary>📄 <b>db/${esc(fname)}</b> ${rep ? '<span class="tag-rep">se reemplaza</span>' : '<span class="tag-new">nuevo</span>'}</summary><pre class="full">${esc(content)}</pre></details>`);
+      };
+      if (withType.length && fn.types) addDb(fn.types, X.typesFile(withType), 'types');
+      if (withSpawn.length && fn.spawn) addDb(fn.spawn, X.spawnableFile(withSpawn), 'spawnabletypes');
+      if (evs.length && fn.events) addDb(fn.events, X.eventsFile(evs), 'events');
+      // restos
+      const ourNames = new Set(ourFiles.map(key)); // archivos de este trabajo (cambien o no)
+      const man = S.manifest || { files: [], events: [] };
+      const found = [];
+      for (const f of man.files || []) if (!ourNames.has(key(f)) && dbHas.has(key(f))) found.push({ id: 'f:' + f, kind: 'oldfile', name: f, label: `Archivo viejo de este trabajo: <b>db/${esc(f)}</b> → se renombra a .bak y se quita de cfgeconomycore` });
+      const evNames = new Set(evs.map(e => key(e.name)));
+      for (const e of man.events || []) if (!evNames.has(key(e))) found.push({ id: 'e:' + e, kind: 'oldevent', name: e, label: `Evento que ya no está en este trabajo: <b>${esc(e)}</b> → se quitan sus posiciones` });
+      for (const r of mis.missingRefs || []) if (!ourNames.has(key(r.name))) found.push({ id: 'm:' + r.folder + '/' + r.name, kind: 'missingref', name: r.name, label: `cfgeconomycore carga <b>${esc(r.folder + '/' + r.name)}</b> pero no existe → se quita la línea` });
+      const defined = new Set(evs.map(e => key(e.name))); let sawEvents = false;
+      for (const [f, txt] of Object.entries(mis.dbFiles || {})) if (/<events[\s>]/.test(txt) && !ourNames.has(key(f))) { sawEvents = true; for (const mm of txt.matchAll(/<event\s+name\s*=\s*"([^"]+)"/gi)) defined.add(key(mm[1])); }
+      if (sawEvents && mis.eventspawns) for (const mm of mis.eventspawns.matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>/gi)) {
+        if (!defined.has(key(mm[1])) && !found.some(x => key(x.name) === key(mm[1]))) found.push({ id: 's:' + mm[1], kind: 'orphanspawn', name: mm[1], label: `Posiciones de <b>${esc(mm[1])}</b>, evento que no existe → se quitan` });
+      }
+      // duplicados en otros archivos de db
+      const tN = new Set(withType.map(i => key(i.name))), eN = new Set(evs.map(e => key(e.name))), sN = new Set(withSpawn.map(i => key(i.name)));
+      const dupT = [], dupE = [];
+      for (const [f, txt] of Object.entries(mis.dbFiles || {})) {
+        if (ourNames.has(key(f))) continue;
+        if (/<types[\s>]/.test(txt)) for (const mm of txt.matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) if (tN.has(key(mm[1]))) dupT.push([mm[1], f]);
+        if (/<events[\s>]/.test(txt)) for (const mm of txt.matchAll(/<event\s+name\s*=\s*"([^"]+)"/gi)) if (eN.has(key(mm[1]))) dupE.push([mm[1], f]);
+        if (/<spawnabletypes[\s>]/.test(txt)) for (const mm of txt.matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) if (sN.has(key(mm[1]))) dupT.push([mm[1], f]);
+      }
+      const dupFiles = [...new Set([...dupT, ...dupE].map(x => x[1]))];
+      for (const f of dupFiles) if (!/^(types|events|cfgspawnabletypes)\.xml$/i.test(f) && !found.some(x => x.id === 'f:' + f)) found.push({ id: 'd:' + f, kind: 'dupfile', name: f, defOff: true, label: `<b>db/${esc(f)}</b> tiene los mismos items/eventos que vas a subir → quitarlo (queda .bak) y su línea en cfgeconomycore` });
+      let ecoBase = mis.economycore, spBase = mis.eventspawns, ecoRemoved = '', spRemoved = '';
+      const isOn = f => f.defOff ? cleanOn.has(f.id) : !cleanOff.has(f.id);
+      const removing = new Set();
+      for (const f of found) {
+        if (!isOn(f)) continue;
+        if (f.kind === 'oldfile' || f.kind === 'dupfile') removing.add(key(f.name));
+        if (f.kind === 'oldfile' || f.kind === 'missingref' || f.kind === 'dupfile') { const r1 = rmEcoFile(ecoBase, f.name); ecoBase = r1.text; if (r1.line) ecoRemoved += r1.line + '\n'; }
+        if (f.kind === 'oldfile' || f.kind === 'dupfile') { writes.push({ rel: 'db/' + f.name, remove: true }); cards.push(`<div class="chg"><div class="hd">🗑️ <b>db/${esc(f.name)}</b> <span class="tag-rep">se quita (queda .bak)</span></div></div>`); }
+        if ((f.kind === 'oldevent' || f.kind === 'orphanspawn') && spBase) { const r2 = rmSpawn(spBase, f.name); spBase = r2.text; if (r2.block) spRemoved += r2.block + '\n'; }
+      }
+      // economycore
+      const eco = patchEconomy(ecoBase, ecoEntries);
+      if (eco.added.length || ecoRemoved) {
+        const err = xmlError(eco.text); if (err) warns.push('cfgeconomycore.xml quedaría inválido: ' + esc(err));
+        writes.push({ rel: 'cfgeconomycore.xml', content: eco.text });
+        cards.push(`<details class="chg" open><summary>⚙️ <b>cfgeconomycore.xml</b> <span class="tag-mod">se modifica</span></summary><pre class="diff">${ecoRemoved ? `<span class="del">${esc(ecoRemoved)}</span>` : ''}${eco.added.length ? `<span class="add">${esc(eco.addedText)}</span>` : ''}</pre></details>`);
+      }
+      // eventspawns
+      const posMap = {}; for (const e of evs) if ((S.positions[e.name] || []).length) posMap[e.name] = S.positions[e.name];
+      for (const e of evs) {
+        const np = (S.positions[e.name] || []).length;
+        if (e.active && e.position === 'fixed' && !np) warns.push(`<b>${esc(e.name)}</b> no tiene posiciones: no va a aparecer (agrégalas en Eventos).`);
+        else if (np && e.nominal > np) warns.push(`<b>${esc(e.name)}</b>: nominal ${esc(e.nominal)} pero ${np} posición(es); saldrán máximo ${np}.`);
+      }
+      if ((Object.keys(posMap).length || spRemoved) && spBase != null) {
+        const sp = patchSpawns(spBase, posMap);
+        const err = xmlError(sp.text); if (err) warns.push('cfgeventspawns.xml quedaría inválido: ' + esc(err));
+        if (sp.text === mis.eventspawns) cards.push(`<div class="chg"><div class="hd">📍 <b>cfgeventspawns.xml</b> <span class="muted small">sin cambios (las posiciones ya están)</span></div></div>`);
+        else {
+        writes.push({ rel: 'cfgeventspawns.xml', content: sp.text });
+        const del = spRemoved + (sp.removedText || '');
+        cards.push(`<details class="chg" open><summary>📍 <b>cfgeventspawns.xml</b> <span class="tag-mod">se modifica</span></summary><pre class="diff">${del ? `<span class="del">${esc(del)}</span>` : ''}${sp.addedText ? `<span class="add">${esc(sp.addedText)}</span>` : ''}</pre></details>`);
+        }
+      } else if (Object.keys(posMap).length) warns.push('No encontré cfgeventspawns.xml: no puedo poner las posiciones.');
+      const leftT = dupT.filter(x => !removing.has(key(x[1]))), leftE = dupE.filter(x => !removing.has(key(x[1])));
+      if (leftT.length || leftE.length) {
+        const lf = [...new Set([...leftT, ...leftE].map(x => x[1]))];
+        warns.push(`Quedarían <b>repetidos</b> con ${lf.map(f => `<b>db/${esc(f)}</b>`).join(', ')} (${[...leftT, ...leftE].slice(0, 5).map(x => esc(x[0])).join(', ')}${leftT.length + leftE.length > 5 ? '…' : ''}). Ponle a tu archivo ese mismo nombre para reemplazarlo, o márcalo en 🧹 Restos para quitarlo.`);
+      }
+      const blocking = warns.some(w => /inválido/.test(w));
+      return { writes, cards, warns, found, blocking, evs, dupFiles };
+    }
+
+    const b = await modal('🚀 Exportar a mi servidor', `
+      <p class="small">Carpeta: <code>${esc(mis.dir)}</code></p>
+      <div class="xgrid">
+        <div>
+          <h3>¿Qué subir?</h3>
+          <div class="mlist" id="xpGroups">${gNames.map(g => `<label class="mcheck"><input type="checkbox" data-g="${esc(g)}" ${groups[g].some(i => i.isNew) ? 'checked' : ''}> <b>${esc(stemName(g))}</b> <span class="muted small">${groups[g].length} items</span></label>`).join('')}</div>
+          <h3>Nombres de los archivos</h3>
+          <label class="mlabel">Types<input id="xfTypes" spellcheck="false"></label>
+          <label class="mlabel">Spawnable<input id="xfSpawn" spellcheck="false"></label>
+          <label class="mlabel">Eventos<input id="xfEvents" spellcheck="false"></label>
+          <p class="muted small">Ponles el nombre que quieras (terminado en .xml). Si ya existe un archivo con ese nombre en db, se reemplaza.</p>
+          <div id="xpClean"></div>
+        </div>
+        <div>
+          <h3>Qué va a cambiar</h3>
+          <div id="xpWarn"></div>
+          <div id="xpChanges"></div>
+          <p class="muted small">Verde = se agrega · Rojo = se quita. Todo lo que se reemplaza queda guardado como .bak.</p>
+        </div>
+      </div>
+      <div id="mErr" class="merr"></div>`, {
+      okText: '💾 Guardar', wide: true,
+      onOpen: body => {
+        const F = { types: $('#xfTypes', body), spawn: $('#xfSpawn', body), events: $('#xfEvents', body) };
+        const selG = () => $$('#xpGroups [data-g]:checked', body).map(i => i.dataset.g);
+        // nombres iniciales: los de la última exportación de ESTE trabajo; si no, según lo elegido
+        const prev = (S.manifest && S.manifest.files) || [];
+        const pick = (re) => prev.find(f => re.test(f));
+        const base = () => { const sg = selG(); return stemName(S.jobName || (sg.length === 1 ? sg[0] : 'Mods')); };
+        const defaults = () => ({ types: prev.find(f => /types/i.test(f) && !/spawnable/i.test(f)) || `types_${base()}.xml`, spawn: pick(/spawnable/i) || `cfgspawnabletypes_${base()}.xml`, events: pick(/event/i) || `${base()}_events.xml` });
+        const fill = () => { const d = defaults(); for (const k in F) if (!F[k].dataset.touched) F[k].value = d[k] || ''; };
+        const names = () => { const o = {}; for (const k in F) { const v = F[k].value.trim(); o[k] = /^[A-Za-z0-9_.\-]+\.xml$/i.test(v) ? v : ''; } return o; };
+        const render = () => {
+          plan = compute(selG(), names());
+          $('#xpClean', body).innerHTML = plan.found.length ? `<h3>🧹 Restos para limpiar</h3><div class="mlist">${plan.found.map(f => `<label class="mcheck"><input type="checkbox" data-c="${esc(f.id)}" ${(f.defOff ? cleanOn.has(f.id) : !cleanOff.has(f.id)) ? 'checked' : ''}> <span class="small">${f.label}</span></label>`).join('')}</div>` : '<p class="muted small">🧹 No encontré restos viejos.</p>';
+          $('#xpWarn', body).innerHTML = plan.warns.length ? `<div class="warns">⚠ ${plan.warns.join('<br>⚠ ')}</div>` : (plan.writes.length ? '<div class="notes">✔ Todo se ve bien.</div>' : '<div class="notes">✔ Tu misión ya tiene todo esto. No hay nada que guardar.</div>');
+          $('#xpChanges', body).innerHTML = plan.cards.join('') || '<p class="muted">Nada que guardar.</p>';
+        };
+        for (const k in F) F[k].oninput = () => { F[k].dataset.touched = 1; F[k].classList.toggle('bad', !!F[k].value.trim() && !/^[A-Za-z0-9_.\-]+\.xml$/i.test(F[k].value.trim())); render(); };
+        body.onchange = e => {
+          if (e.target.type !== 'checkbox') return; // los nombres ya se actualizan al escribir
+          if (e.target.dataset.c !== undefined) { const id = e.target.dataset.c; if (e.target.checked) { cleanOff.delete(id); cleanOn.add(id); } else { cleanOff.add(id); cleanOn.delete(id); } }
+          if (e.target.dataset.g !== undefined) fill();
+          render();
+        };
+        fill(); render();
+      },
+      validate: () => {
+        if (!plan || !plan.writes.length) return 'Tu misión ya está al día: no hay nada que guardar.';
+        const bad = ['#xfTypes', '#xfSpawn', '#xfEvents'].map(id => $(id)).filter(i => i.value.trim() && !/^[A-Za-z0-9_.\-]+\.xml$/i.test(i.value.trim()));
+        if (bad.length) return 'Los nombres deben terminar en .xml y no llevar espacios ni acentos.';
+        const vals = ['#xfTypes', '#xfSpawn', '#xfEvents'].map(id => key($(id).value.trim())).filter(Boolean);
+        if (new Set(vals).size !== vals.length) return 'Dos archivos tienen el mismo nombre.';
+        if (vals.some(v => ['types.xml', 'events.xml', 'globals.xml', 'economy.xml', 'messages.xml'].includes(v))) return 'Ese nombre es de un archivo vanilla del servidor; usa otro (ej. types_Avionetas.xml).';
+        if (plan.blocking) return 'Un archivo quedaría inválido. No se guardó nada.';
+        return null;
+      }
+    });
+    if (!b || !plan) return;
+    const r = await window.dzapi.applyMission(mis.dir, plan.writes);
+    if (r.ok) S.manifest = { files: plan.writes.filter(w => !w.remove && w.rel.startsWith('db/')).map(w => w.rel.slice(3)), events: plan.evs.map(e => e.name), dir: mis.dir };
+    save();
+    if (!r.ok) return info('Error al guardar', `<p>${esc(r.error)}</p><p>Se alcanzaron a guardar: ${r.done.map(esc).join(', ') || 'nada'}.</p>`);
+    const up = r.done.filter(f => !plan.writes.find(w => w.rel === f && w.remove));
+    const rm = plan.writes.filter(w => w.remove).map(w => w.rel);
+    if (mis.fromServer) return pushToServer(mis, up, rm);
+    await info('✔ Guardado', `<p><b>Sube a tu servidor</b> (dentro de <code>mpmissions/dayzOffline.chernarusplus/</code>):</p>
+      <ul>${up.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>
+      ${rm.length ? `<p><b>Borra en el servidor</b> (ya no se usan):</p><ul>${rm.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
+      <p>Después reinicia el servidor.</p><p class="muted small">Respaldos en tu carpeta: ${r.backups.length} archivo(s) .bak (no los subas).</p>`);
+  }
+  $('#btnExportWizard').onclick = () => exportWizard();
+
+  // ---------- proyecto ----------
+  $('#btnSaveProj').onclick = () => saveFile('proyecto_latinos.dzproj', JSON.stringify(S, null, 1));
+  $('#btnLoadProj').onclick = () => $('#projFile').click();
+  $('#projFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const o = JSON.parse(await f.text()); const jn = S.jobName; S = Object.assign(blank(), o); S.jobName = jn; $('#mapSel').value = S.map; save(); showTab('import'); toast('Proyecto cargado'); }
+    catch (err) { alert('Archivo de proyecto inválido'); }
+    e.target.value = '';
+  };
+  $('#mapSel').onchange = e => { S.map = e.target.value; save(); const a = $('#tabs button.active'); showTab(a.dataset.tab); };
+
+  // ---------- trabajos: botones ----------
+  $('#jobSel').onchange = e => switchJob(e.target.value);
+  $('#jobNew').onclick = async () => {
+    const nm = await promptJobName('Nuevo trabajo', 'Nombre del trabajo (ej. Avionetas, Kar98k, Humvee):', '');
+    if (!nm) return;
+    const id = 'j' + Date.now();
+    jobs.list.push({ id, name: nm, updated: Date.now() }); saveJobs();
+    switchJob(id); toast('Trabajo nuevo, empieza vacío');
+  };
+  $('#jobRen').onclick = async () => {
+    const j = jobs.list.find(x => x.id === jobs.current);
+    const nm = await promptJobName('Renombrar trabajo', 'Nuevo nombre:', j.name);
+    if (!nm) return; j.name = nm; S.jobName = nm; saveJobs(); renderJobs();
+  };
+  $('#jobDel').onclick = async () => {
+    const j = jobs.list.find(x => x.id === jobs.current);
+    const b = await modal('Borrar trabajo', `<p>¿Borrar el trabajo <b>${esc(j.name)}</b>? Se pierde lo que tiene en la app (no toca nada de tu servidor).</p><p class="muted small">Si quieres guardarlo antes, usa 💾 Proyecto.</p>`, { okText: 'Borrar' });
+    if (!b) return;
+    localStorage.removeItem(jobKey(j.id));
+    jobs.list = jobs.list.filter(x => x.id !== j.id);
+    if (!jobs.list.length) { const id = 'j' + Date.now(); jobs.list.push({ id, name: 'Mi trabajo', updated: Date.now() }); }
+    jobs.current = jobs.list[0].id; saveJobs(); loadCurrentJob(); renderJobs(); $('#mapSel').value = S.map; showTab('import');
+  };
+  async function promptJobName(title, label, def) {
+    const b = await modal(title, `<label class="mlabel">${esc(label)}<input id="mName" value="${esc(def || '')}" spellcheck="false" maxlength="40"></label><div id="mErr" class="merr"></div>`, {
+      validate: body => { const v = $('#mName', body).value.trim(); if (!v) return 'Escribe un nombre.'; if (jobs.list.some(j => j.name.toLowerCase() === v.toLowerCase() && j.name !== def)) return 'Ya hay un trabajo con ese nombre.'; return null; }
+    });
+    return b ? $('#mName', b).value.trim() : null;
+  }
+
+  // ---------- servidor (FTP) ----------
+  let srv = null;
+  const hasSrvApi = () => !!(window.dzapi && window.dzapi.srvGet);
+  async function loadSrv() { if (hasSrvApi()) srv = await window.dzapi.srvGet(); return srv; }
+  const srvReady = () => !!(srv && srv.host && srv.user && srv.hasPass && srv.missionPath);
+  function busy(msg) {
+    const m = $('#modal'); $('#mTitle').textContent = '⏳ Un momento'; $('#mBody').innerHTML = `<p>${esc(msg)}</p>`;
+    $('#mOk').hidden = true; $('#mCancel').hidden = true; m.hidden = false;
+    return () => { m.hidden = true; $('#mOk').hidden = false; };
+  }
+  async function withBusy(msg, fn) { const done = busy(msg); try { return await fn(); } finally { done(); } }
+  function fillServerForm(c, withStatus) {
+    $('#sHost').value = c.host || ''; $('#sPort').value = c.port || 22; $('#sUser').value = c.user || '';
+    $('#sSecure').value = c.secure || 'sftp';
+    $('#sForgetKey').hidden = !c.hostKey; $('#sKeyInfo').textContent = c.hostKey ? 'Huella guardada: ' + c.hostKey + '…' : '';
+    $('#sMission').value = c.missionPath || ''; $('#sLogs').value = c.logsPath || '';
+    $('#sPass').value = ''; $('#sPass').placeholder = c.hasPass ? '•••••• (guardada)' : 'contraseña';
+    if (withStatus) srvStatus();
+  }
+  function renderServer() {
+    if (!hasSrvApi()) { $('#sStatus').textContent = 'Esto funciona en la app de escritorio.'; return; }
+    loadSrv().then(c => fillServerForm(c, true));
+  }
+  function srvStatus(txt, ok) {
+    const el = $('#sStatus');
+    if (txt) { el.textContent = txt; el.style.color = ok === false ? '#f09a95' : ok ? '#9be37a' : ''; return; }
+    el.textContent = srvReady() ? '✔ Configurado' : 'Falta configurar'; el.style.color = srvReady() ? '#9be37a' : '';
+  }
+  async function srvSaveForm(extra = {}) {
+    const c = { host: $('#sHost').value, port: $('#sPort').value, user: $('#sUser').value, secure: $('#sSecure').value, missionPath: $('#sMission').value, logsPath: $('#sLogs').value, password: $('#sPass').value };
+    await window.dzapi.srvSet(Object.assign(c, extra));
+    $('#sPass').value = '';
+    fillServerForm(await loadSrv(), false);
+  }
+  $('#sSave').onclick = async () => {
+    await srvSaveForm();
+    if (!srv.host || !srv.user || !srv.hasPass) return srvStatus('Escribe host, usuario y contraseña.', false);
+    const r = await withBusy('Conectando a tu servidor…', () => window.dzapi.srvTest());
+    await loadSrv(); $('#sForgetKey').hidden = !srv.hostKey; $('#sKeyInfo').textContent = srv.hostKey ? 'Huella guardada: ' + srv.hostKey + '…' : '';
+    if (!r.ok) return srvStatus('✖ ' + r.error, false);
+    if (!srv.missionPath || !srv.logsPath || !r.mission) { srvStatus('✔ Conectó. Ahora busco las carpetas…', true); return $('#sFind').onclick(); }
+    srvStatus(`✔ Conectó. Misión: ${r.mission ? 'encontrada' : '✖ no está cfgeconomycore.xml ahí'} · Logs: ${r.logs ? 'encontrados' : '✖ no hay .RPT ahí'}`, r.mission);
+  };
+  $('#sFind').onclick = async () => {
+    await srvSaveForm();
+    const r = await withBusy('Buscando tu misión y tus logs en el servidor (puede tardar un poco)…', () => window.dzapi.srvDiscover());
+    if (!r.ok) return srvStatus('✖ ' + r.error, false);
+    if (!r.missions.length) return srvStatus('No encontré cfgeconomycore.xml. Escribe la carpeta de la misión a mano.', false);
+    const pick = async (title, list, cur) => {
+      if (list.length === 1) return list[0];
+      const b = await modal(title, `<div class="mlist">${list.map((m, i) => `<label class="mcheck"><input type="radio" name="pk" value="${esc(i)}" ${m === cur || (!cur && i === 0) ? 'checked' : ''}> <code>${esc(m)}</code></label>`).join('')}</div>`);
+      return b ? list[+$('input[name=pk]:checked', b).value] : null;
+    };
+    const mp = await pick('¿Cuál es tu misión?', r.missions.filter(m => /chernarus/i.test(m)).concat(r.missions.filter(m => !/chernarus/i.test(m))), srv.missionPath);
+    if (mp) $('#sMission').value = mp;
+    const lp = r.logs.length ? await pick('¿Dónde están tus logs?', r.logs, srv.logsPath) : null;
+    if (lp) $('#sLogs').value = lp;
+    await srvSaveForm();
+    srvStatus(`✔ Misión: ${srv.missionPath}${srv.logsPath ? ' · Logs: ' + srv.logsPath : ' · (no encontré logs)'}`, true);
+  };
+  $('#sSecure').onchange = () => { const v = $('#sSecure').value, p = $('#sPort'); if (v === 'sftp' && (p.value === '21' || p.value === '8821')) p.value = p.value === '8821' ? '8822' : '22'; if (v !== 'sftp' && (p.value === '22' || p.value === '8822')) p.value = p.value === '8822' ? '8821' : '21'; };
+  $('#sForgetKey').onclick = async () => { await srvSaveForm({ forgetKey: true }); srvStatus('Huella olvidada. Se guarda la nueva al conectar.'); };
+  $('#sForget').onclick = async () => { await srvSaveForm({ forget: true, password: '' }); srvStatus('Contraseña borrada de esta PC.'); };
+
+  // baja la misión del servidor o deja elegir una carpeta del PC
+  async function getMission(purpose) {
+    if (hasSrvApi()) await loadSrv();
+    let src = 'pc';
+    if (srvReady()) {
+      const b = await modal(purpose, `<p>¿De dónde tomo tu misión?</p><div class="mlist">
+        <label class="mcheck"><input type="radio" name="src" value="srv" checked> ☁️ <b>Directo de mi servidor</b> (la bajo ahora y luego la subo yo)</label>
+        <label class="mcheck"><input type="radio" name="src" value="pc"> 📁 Una carpeta en mi PC</label></div>`, { okText: 'Seguir' });
+      if (!b) return null;
+      src = $('input[name=src]:checked', b).value;
+    }
+    if (src === 'srv') {
+      const r = await withBusy('Bajando tu misión del servidor…', () => window.dzapi.srvPull());
+      if (!r.ok) { await info('No pude bajar la misión', `<p>${esc(r.error)}</p><p class="muted small">Revisa los datos en la pestaña 7. Servidor.</p>`); return null; }
+      toast(`Bajé ${r.pulled} archivos del servidor`);
+      return r;
+    }
+    toast('Elige tu carpeta dayzOffline.chernarusplus');
+    const r = await window.dzapi.pickMission();
+    if (!r || !r.ok) { if (r && r.error) await info('Esa carpeta no sirve', `<p>${esc(r.error)}</p>`); return null; }
+    return r;
+  }
+  // después de guardar en la copia local: subir al servidor
+  async function pushToServer(mis, rels, removes) {
+    const b = await modal('⬆️ Subir al servidor', `<p>Listo para subir a <code>${esc(mis.remote)}</code>:</p>
+      <ul>${rels.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>
+      ${removes.length ? `<p>Y renombrar a <code>.bak</code> en el servidor (ya no se usan):</p><ul>${removes.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
+      <p class="muted small">Antes de subir reviso que nadie haya cambiado esos archivos en el servidor desde que los bajé.</p>`, { okText: '⬆️ Subir ahora' });
+    if (!b) { await info('No se subió nada', `<p>Los cambios quedaron en tu PC, en <code>${esc(mis.dir)}</code>. Puedes subirlos a mano o volver a exportar.</p>`); return false; }
+    const r = await withBusy('Subiendo al servidor…', () => window.dzapi.srvPush(mis.dir, rels, removes));
+    if (!r.ok && r.conflicts) { await info('⚠️ Alguien cambió el servidor', `<p>Estos archivos cambiaron en el servidor después de que los bajé, así que no subí nada para no borrar esos cambios:</p><ul>${r.conflicts.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><p>Vuelve a exportar: la app los baja de nuevo con los cambios.</p>`); return false; }
+    if (!r.ok) { await info('Error al subir', `<p>${esc(r.error)}</p>`); return false; }
+    await info('✔ Subido al servidor', `<p>Subí ${r.uploaded.length} archivo(s)${r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p><p><b>Reinicia el servidor</b> desde el panel de tu hosting para que cargue los cambios.</p><p class="muted small">Una copia de cómo estaba el servidor antes quedó en Documentos\\DayZ Types Studio\\servidor (se guardan las últimas 10).</p>`);
+    return true;
+  }
+
+  // ---------- diagnóstico ----------
+  const DG = { mis: null, res: null, log: null };
+  const SEV = { err: '⛔', warn: '⚠️', info: 'ℹ️' };
+  const myNames = () => { const s = new Set(); for (const it of Object.values(S.items)) s.add(key(it.name)); for (const e of S.events || []) s.add(key(e.name)); return s; };
+  function fixHtml(i) {
+    const f = i.fix; if (!f) return '';
+    const sel = f.options ? `<select data-opt="${i.id}">${f.options.map(o => `<option value="${esc(o.v)}" ${o.v === f.pick ? 'selected' : ''}>${esc(o.t)}</option>`).join('')}</select>` : '';
+    return `<div class="dfix"><label><input type="checkbox" data-fix="${i.id}" ${f.def ? 'checked' : ''}> 🛠 ${esc(f.options ? f.label + ':' : f.label)}</label>${sel}</div>`;
+  }
+  function issueHtml(i) {
+    return `<div class="diss ${i.sev}"><div class="dt">${SEV[i.sev]} ${esc(i.title)}${i.count > 1 ? ` <span class="muted small">×${i.count}</span>` : ''}${i.mine ? '<span class="mine">tu trabajo</span>' : ''}</div><div class="dd">${esc(i.detail)}</div>${fixHtml(i)}</div>`;
+  }
+  function renderDiag(title, issues, extra = '') {
+    const out = $('#diagOut');
+    const cnt = s => issues.filter(i => i.sev === s).length;
+    const groups = {};
+    for (const i of issues) (groups[i.group] = groups[i.group] || []).push(i);
+    const anyFix = issues.some(i => i.fix);
+    out.innerHTML = `<div class="dtitle">${esc(title)}</div>
+      <div class="dsum"><span>⛔ ${cnt('err')} errores</span><span>⚠️ ${cnt('warn')} avisos</span><span>ℹ️ ${cnt('info')} info</span></div>
+      ${extra}
+      ${!issues.length ? '<div class="notes">✔ No encontré problemas.</div>' : ''}
+      ${Object.entries(groups).map(([g, l]) => `<div class="dgroup"><h3>${esc(g)} <span class="muted small">(${l.length})</span></h3>${l.map(issueHtml).join('')}</div>`).join('')}
+      ${anyFix ? `<div class="dbar row"><button id="dFix" class="primary">🛠 Arreglar lo marcado</button><span class="muted small">Primero te enseño los cambios. Nada se guarda sin tu OK.</span></div>` : ''}`;
+    if (anyFix) $('#dFix').onclick = () => applyDiagFixes(issues);
+  }
+  async function applyDiagFixes(issues) {
+    const mis = DG.mis; if (!mis) return info('Falta la misión', '<p>Primero revisa la misión.</p>');
+    const T = Object.assign({}, DG.res.files), changes = [];
+    for (const i of issues) {
+      if (!i.fix) continue;
+      const cb = $(`[data-fix="${i.id}"]`); if (!cb || !cb.checked) continue;
+      const opt = i.fix.options ? $(`[data-opt="${i.id}"]`).value : null;
+      for (const c of i.fix.run(T, opt) || []) changes.push(Object.assign({ why: i.title }, c));
+    }
+    if (!changes.length) return info('Nada marcado', '<p>Marca al menos un arreglo 🛠.</p>');
+    const writes = [];
+    for (const [rel, t] of Object.entries(T)) if (t !== DG.res.files[rel]) writes.push({ rel, content: t });
+    for (const c of changes) if (c.remove && !writes.find(w => w.rel === c.rel)) writes.push({ rel: c.rel, remove: true });
+    const bad = writes.filter(w => !w.remove && DIAG.xmlErr(w.content));
+    const byRel = {};
+    for (const c of changes) (byRel[c.rel] = byRel[c.rel] || []).push(c);
+    const html = `${bad.length ? `<div class="merr">⛔ ${bad.map(w => esc(w.rel)).join(', ')} quedaría con XML inválido. No se puede guardar.</div>` : ''}
+      ${Object.entries(byRel).map(([rel, cs]) => `<details class="chg" open><summary>📄 <b>${esc(rel)}</b> ${cs.some(c => c.remove) ? '<span class="tag-rep">se quita (.bak)</span>' : '<span class="tag-mod">se modifica</span>'}</summary>
+        <pre class="diff">${cs.filter(c => !c.remove).map(c => `${c.del ? `<span class="del">${esc(c.del)}</span>` : ''}${c.add ? `<span class="add">${esc(c.add)}</span>` : ''}`).join('')}</pre></details>`).join('')}
+      <p class="muted small">Se guarda copia .bak de cada archivo antes de cambiarlo.</p><div id="mErr" class="merr"></div>`;
+    const b = await modal('🛠 Revisa los arreglos', html, { wide: true, okText: '💾 Guardar', validate: () => bad.length ? 'Hay un archivo inválido.' : null });
+    if (!b) return;
+    const r = await window.dzapi.applyMission(mis.dir, writes);
+    if (!r.ok) return info('Error al guardar', `<p>${esc(r.error)}</p>`);
+    DG.mis = null;
+    if (mis.fromServer) await pushToServer(mis, writes.filter(w => !w.remove).map(w => w.rel), writes.filter(w => w.remove).map(w => w.rel));
+    else await info('✔ Guardado', `<p>Arreglé ${writes.length} archivo(s) en <code>${esc(mis.dir)}</code>:</p><ul>${writes.map(w => `<li><code>${esc(w.rel)}</code>${w.remove ? ' (renombrado a .bak)' : ''}</li>`).join('')}</ul><p>Súbelos a tu servidor y reinicia el servidor.</p>`);
+    $('#diagOut').innerHTML = '<div class="notes">✔ Arreglos guardados. Vuelve a revisar para confirmar.</div>';
+  }
+  async function runMissionDiag(fromSrv) {
+    if (!hasSrvApi()) return info('Diagnóstico', '<p>Esto funciona en la app de escritorio.</p>');
+    await loadSrv();
+    let mis;
+    if (fromSrv) {
+      if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos FTP arriba y toca <b>Guardar y probar</b>.</p>'); }
+      mis = await withBusy('Bajando tu misión del servidor…', () => window.dzapi.srvPull());
+      if (!mis.ok) return info('No pude bajar la misión', `<p>${esc(mis.error)}</p>`);
+    } else {
+      mis = await window.dzapi.pickMission();
+      if (!mis || !mis.ok) { if (mis && mis.error) info('Esa carpeta no sirve', `<p>${esc(mis.error)}</p>`); return; }
+    }
+    DG.mis = mis;
+    DG.res = DIAG.analyzeMission(mis, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) });
+    const mine = myNames();
+    for (const i of DG.res.issues) if ([...mine].some(n => key(i.title).includes(n))) i.mine = true;
+    renderDiag(`Misión: ${mis.fromServer ? mis.remote : mis.dir}`, DG.res.issues);
+  }
+  async function runLogDiag(fromSrv) {
+    if (!hasSrvApi()) return info('Diagnóstico', '<p>Esto funciona en la app de escritorio.</p>');
+    await loadSrv();
+    let lg;
+    if (fromSrv) {
+      if (!srv || !srv.host || !srv.hasPass || !srv.logsPath) { showTab('server'); return info('Falta configurar', '<p>Pon los datos FTP y la carpeta de logs arriba (o toca <b>Buscar las carpetas solas</b>).</p>'); }
+      const L = await withBusy('Buscando tus logs…', () => window.dzapi.srvLogs());
+      if (!L.ok) return info('No pude leer los logs', `<p>${esc(L.error)}</p>`);
+      const rpts = L.files.filter(f => /\.rpt$/i.test(f.name)), scripts = L.files.filter(f => /^script.*\.log$/i.test(f.name));
+      if (!rpts.length && !scripts.length) return info('Sin logs', `<p>No hay archivos .RPT ni script.log en <code>${esc(srv.logsPath)}</code>.</p>`);
+      const want = [rpts[0], scripts[0]].filter(Boolean);
+      let text = '', names = [];
+      for (const f of want) {
+        const g = await withBusy(`Bajando ${f.name}…`, () => window.dzapi.srvLog(f.name));
+        if (g.ok) { text += g.text + '\n'; names.push(f.name + (g.cut ? ' (última parte)' : '')); }
+      }
+      lg = { text, name: names.join(' + ') };
+      if (srvReady() && !DG.mis) { const m = await withBusy('Bajando la misión para poder arreglar…', () => window.dzapi.srvPull()); if (m.ok) { DG.mis = m; DG.res = DIAG.analyzeMission(m); } }
+    } else {
+      lg = await window.dzapi.pickLog();
+      if (!lg || !lg.ok) return;
+      if (lg.cut) lg.name += ' (última parte)';
+    }
+    const mine = myNames();
+    const watch = [...Object.values(S.items).map(i => i.name), ...(S.events || []).map(e => e.name)];
+    const res = DIAG.analyzeLog(lg.text, { watch, mine: n => mine.has(key(n)) });
+    if (DG.res) for (const i of res.issues) {
+      if (!i.fixType || !i.name) continue;
+      const f = DIAG.typeRemovalFix(i.name, DG.res.files, DG.res.order);
+      if (f) { i.fix = f; if (DIAG.loadOrder(DG.res.files['cfgeconomycore.xml']).types.filter(r => f.label.includes(r)).every(r => r === 'db/types.xml') && !i.mine) { i.sev = 'info'; i.detail += ' Está solo en el types.xml vanilla: no hace daño.'; } }
+    }
+    res.issues.forEach((i, n) => i.id = 'l' + n);
+    const extra = `${res.stats.length ? `<div class="notes">📊 ${res.stats.map(esc).join(' · ')}</div>` : ''}
+      ${res.mentions.length ? `<details class="chg" open><summary>🔎 <b>Lo que dice el log de tu trabajo (${esc(S.jobName)})</b> <span class="muted small">${res.mentions.length} línea(s)</span></summary><div class="mentions">${res.mentions.map(m => esc(m.l)).join('\n')}</div></details>` : (watch.length ? `<div class="notes">🔎 El log no menciona nada de tu trabajo <b>${esc(S.jobName)}</b>.</div>` : '')}
+      ${!DG.res && res.issues.some(i => i.fixType) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
+    renderDiag(`Log: ${lg.name}`, res.issues, extra);
+  }
+  $('#dMisSrv').onclick = () => runMissionDiag(true);
+  $('#dMisPc').onclick = () => runMissionDiag(false);
+  $('#dLogSrv').onclick = () => runLogDiag(true);
+  $('#dLogPc').onclick = () => runLogDiag(false);
+
+  // ---------- inicio ----------
+  loadJobs(); loadCurrentJob(); renderJobs();
+  $('#mapSel').value = S.map;
+  log(`Trabajo: ${S.jobName}. Arrastra tus PBO o XML, o pega classnames.`);
+  loadSrv();
+  renderSummary();
+})();

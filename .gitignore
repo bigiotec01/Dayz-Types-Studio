@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+*.bak
+.DS_Store
+Thumbs.db
+# nunca subir misiones, logs ni PBO de prueba
+*.pbo
+*.RPT
+*.ADM
+servidor.json
+dist-local/

@@ -1,0 +1,78 @@
+{
+  "name": "dayz-types-studio",
+  "productName": "DayZ Types Studio",
+  "version": "2.0.0",
+  "description": "Editor visual para DayZ: types.xml, cfgspawnabletypes.xml, events.xml, cfgeventspawns.xml y globals.xml desde tus PBO, con conexión SFTP/FTP a tu servidor y diagnóstico de logs.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "electron-builder --win nsis portable --x64 --publish never"
+  },
+  "keywords": [
+    "dayz",
+    "types.xml",
+    "central-economy",
+    "dayz-server",
+    "electron",
+    "modding"
+  ],
+  "author": "bigiotec01 (LATAM LATINOS Z)",
+  "license": "MIT",
+  "homepage": "https://github.com/bigiotec01/Dayz-Types-Studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bigiotec01/Dayz-Types-Studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bigiotec01/Dayz-Types-Studio/issues"
+  },
+  "dependencies": {
+    "basic-ftp": "^6.2.6",
+    "ssh2-sftp-client": "^11.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "resedit": "^2.0.3"
+  },
+  "build": {
+    "appId": "com.latinosz.typesstudio",
+    "productName": "DayZ Types Studio",
+    "copyright": "Copyright © 2026 bigiotec01",
+    "files": [
+      "main.js",
+      "preload.js",
+      "ftp.js",
+      "mission.js",
+      "app/**/*",
+      "build/icon.png",
+      "LICENSE"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "DayZ Types Studio",
+      "language": "3082",
+      "artifactName": "DayZTypesStudio-Setup-${version}.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "DayZTypesStudio-Portable-${version}.exe"
+    },
+    "afterPack": "build/afterPack.js"
+  }
+}
