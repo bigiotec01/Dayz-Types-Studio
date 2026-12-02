@@ -1597,20 +1597,26 @@
       if (!srv || !srv.host || !srv.hasPass || !srv.logsPath) { showTab('server'); return info('Falta configurar', '<p>Pon los datos FTP y la carpeta de logs arriba (o toca <b>Buscar las carpetas solas</b>).</p>'); }
       const L = await withBusy('Buscando tus logs…', () => window.dzapi.srvLogs());
       if (!L.ok) return info('No pude leer los logs', `<p>${esc(L.error)}</p>`);
-      const rpts = L.files.filter(f => /\.rpt$/i.test(f.name)), scripts = L.files.filter(f => /^script.*\.log$/i.test(f.name));
+      const pick = re => L.files.filter(f => re.test(f.name));
+      const rpts = pick(/\.rpt$/i), scripts = pick(/^script.*\.log$/i), crashes = pick(/^crash.*\.log$/i);
       if (!rpts.length && !scripts.length) return info('Sin logs', `<p>No hay archivos .RPT ni script.log en <code>${esc(srv.logsPath)}</code>.</p>`);
-      const want = [rpts[0], scripts[0]].filter(Boolean);
-      let text = '', names = [];
+      // el último arranque: el .RPT, el script.log y el crash.log más nuevos
+      const want = [rpts[0], scripts[0], crashes[0]].filter(Boolean);
+      let text = '', names = [], fails = [];
       for (const f of want) {
         const g = await withBusy(`Bajando ${f.name}…`, () => window.dzapi.srvLog(f.name));
         if (g.ok) { text += g.text + '\n'; names.push(f.name + (g.cut ? ' (última parte)' : '')); }
+        else fails.push(`${f.name}: ${g.error}`);
       }
+      if (!names.length) return info('No pude leer los logs', `<p>No se pudo bajar ningún log, así que no puedo decirte si hay errores:</p><ul>${fails.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`);
+      if (fails.length) toast('No pude leer: ' + fails.map(x => x.split(':')[0]).join(', '));
       lg = { text, name: names.join(' + ') };
       if (srvReady() && !DG.mis) { const m = await withBusy('Bajando la misión para poder arreglar…', () => window.dzapi.srvPull()); if (m.ok) { DG.mis = m; DG.res = DIAG.analyzeMission(m); } }
     } else {
       lg = await window.dzapi.pickLog();
       if (!lg || !lg.ok) return;
       if (lg.cut) lg.name += ' (última parte)';
+      if (!lg.text || !lg.text.trim()) return info('Log vacío', `<p>${esc(lg.name)} está vacío. Elige otro.</p>`);
     }
     const mine = myNames();
     const watch = [...Object.values(S.items).map(i => i.name), ...(S.events || []).map(e => e.name)];

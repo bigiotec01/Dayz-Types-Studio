@@ -220,10 +220,11 @@
     { re: /Skipping entry for non-existing event '([^']+)'/i, sev: 'info', group: 'Eventos', title: m => `${m[1]}: tiene posiciones pero no existe el evento`, detail: () => 'cfgeventspawns.xml tiene posiciones para un evento que no está en ningún events. No hace daño. Si quieres limpiarlo, usa Revisar misión.', name: 1 },
     { re: /could not load preset item '([^']+)' because it is ignored/i, sev: 'warn', group: 'Spawnable', title: m => `${m[1]}: no sale como accesorio`, detail: (m, l) => `Un spawnable intenta poner ${m[1]}, pero ese type se ignoró (mira "Types que no existen"). Línea: ${l.trim()}`, name: 1 },
     { re: /Preset \(cargo\) with name '([^']+)' was not found|Preset "([^"]+)" is EMPTY/i, sev: 'info', group: 'Spawnable', title: m => `Preset ${m[1] || m[2]} vacío o no encontrado`, detail: () => 'Un cfgspawnabletypes usa un preset que no existe o no tiene nada en cfgrandompresets.xml. Normalmente es de eventos vanilla (Navidad) y no afecta.' },
-    { re: /Type '([^']+)' must be inherited from class '([^']+)'/i, sev: 'info', group: 'Errores de mods', title: m => `${m[1]}: error de config del mod`, detail: m => `La clase ${m[1]} debería heredar de ${m[2]}. Es un problema del mod, no de tus XML.`, name: 1 },
+    { re: /Type '([^']+)' must be inherited from class '([^']+)'/i, sev: 'info', group: 'Errores de mods', title: m => `${m[2]}: clase mal configurada en un mod`, detail: m => `El juego avisa que ${m[2]} está mal armada en el config de un mod (espera heredar de ${m[1]}). Es un problema del mod, no de tus XML; normalmente no afecta.` },
+    { re: /\[Inputs\].*Cannot read inputs[^"]*"([^"]+)"/i, sev: 'info', group: 'Errores de mods', title: m => `No se pudo leer ${m[1].split(/[\\/]/).pop()} (controles)`, detail: m => `Es un archivo de teclas/controles (${m[1]}) que el servidor no usa. No afecta a tu servidor.` },
     { re: /Failed to read \[Storage\]|valid:NO/i, sev: 'warn', group: 'Base de datos', title: () => 'Un archivo de storage estaba dañado', detail: (m, l) => `El servidor no pudo leer un archivo de storage (persistencia) y lo restauró del respaldo. Si se repite, avisa a tu hosting. ${l.trim().slice(0, 160)}` },
     { re: /No Shutdown message present/i, sev: 'info', group: 'Base de datos', title: () => 'El servidor no se apagó bien la última vez', detail: () => 'Se cerró sin guardar (crash o reinicio forzado). Puede perderse lo último que construyeron o guardaron los jugadores.' },
-    { re: /SCRIPT\s+\(E\):\s*(.*)/i, sev: 'err', group: 'Errores de script', title: m => `Error de script: ${m[1].slice(0, 90)}`, detail: (m, l) => `Error en el código de un mod. ${l.trim().slice(0, 220)}` },
+    { re: /SCRIPT\s+\(E\):\s*(?!Virtual Machine Exception)(.*)/i, sev: 'err', group: 'Errores de script', title: m => `Error de script: ${m[1].slice(0, 90)}`, detail: (m, l) => `Error en el código de un mod. ${l.trim().slice(0, 220)}` },
     { re: /NULL pointer to instance/i, sev: 'warn', group: 'Errores de script', title: () => 'NULL pointer en un script', detail: (m, l) => `Un mod intentó usar algo que no existe. ${l.trim().slice(0, 220)}` },
     { re: /\[CE\].*(?:error|failed(?!:\s*0\b)|invalid|unknown)/i, sev: 'warn', group: 'Economía (CE)', title: (m, l) => l.replace(/^[\s\d:.!]+/, '').slice(0, 100), detail: (m, l) => l.trim() },
     { re: /([\w.-]+\.xml).*(?:parse|syntax|unexpected|malformed)|(?:parse|syntax) error.*?([\w.-]+\.xml)/i, sev: 'err', group: 'XML roto', title: m => `Error leyendo ${m[1] || m[2]}`, detail: (m, l) => l.trim() },
@@ -238,8 +239,32 @@
     const lines = String(text).split(/\r?\n/);
     const byKey = {}, stats = [], mentions = [];
     const watch = (ctx.watch || []).filter(w => w && w.length > 3).map(w => ({ w, re: new RegExp(`\\b${reEsc(w)}\\b`, 'i') }));
-    for (const l of lines) {
+    const vmSeen = new Set();
+    for (let li = 0; li < lines.length; li++) {
+      const l = lines[li];
       if (!l.trim()) continue;
+      // Errores de script (Virtual Machine Exception): bloque de varias líneas con el mod que falló
+      if (/Virtual Machine Exception/i.test(l)) {
+        const blk = lines.slice(li, li + 30);
+        const get = re => { for (const x of blk) { const m = x.match(re); if (m) return m[1].trim(); } return ''; };
+        const reason = get(/^\s*Reason:\s*(.*)/i), cls = get(/^\s*Class:\s*'?([^']*)'?/i), fn = get(/^\s*Function:\s*'?([^']*)'?/i);
+        let stack = ''; const si = blk.findIndex(x => /Stack trace:/i.test(x)); if (si >= 0) stack = (blk[si + 1] || '').trim();
+        const mod = (stack.split(/[\\/]/)[0] || '').trim() || 'un mod';
+        const back = lines.slice(Math.max(0, li - 4), li + 1).join(' ');
+        const times = back.match(/\d\d:\d\d:\d\d/g) || [];
+        const time = times[times.length - 1] || '';
+        const dk = time + '|' + reason;
+        if (!vmSeen.has(dk)) {
+          vmSeen.add(dk);
+          const short = reason.replace(/\.?\s*Variable.*$/i, '').slice(0, 80) || 'error';
+          const title = `Error de script en ${mod}: ${short}`;
+          const k = 'Errores de script|' + title + '|' + cls + fn;
+          if (!byKey[k]) byKey[k] = { sev: 'err', group: 'Errores de script', title, detail: `${reason}${cls ? ` — en ${cls}.${fn}` : ''}. Es un error del código del mod ${mod}, no de tus XML. Si se repite, actualiza el mod o avísale a su autor. Línea: ${stack.slice(0, 160)}`, count: 0, sample: l.trim() };
+          byKey[k].count++;
+        }
+        li += 2; continue;
+      }
+      if (/^\s*(Reason|Class|Function|Stack trace)\s*:/i.test(l)) continue;
       for (const [re, f] of STATS) { const m = l.match(re); if (m) stats.push(f(m)); }
       for (const r of LOG_RULES) {
         const m = l.match(r.re); if (!m) continue;
@@ -251,7 +276,14 @@
       }
       if (watch.length && mentions.length < 60) for (const { w, re } of watch) if (re.test(l)) { mentions.push({ w, l: l.trim().slice(0, 240) }); break; }
     }
-    const issues = Object.values(byKey);
+    let issues = Object.values(byKey);
+    // juntar los avisos de "clase mal configurada" en uno solo (son muchos y casi nunca afectan)
+    const cfgW = issues.filter(i => / clase mal configurada en un mod$/.test(i.title));
+    if (cfgW.length > 1) {
+      issues = issues.filter(i => !cfgW.includes(i));
+      const tot = cfgW.reduce((a, i) => a + i.count, 0);
+      issues.push({ sev: 'info', group: 'Errores de mods', title: `${cfgW.length} clases mal configuradas en mods`, count: tot, detail: `El juego avisa que estas clases de mods no heredan de lo que espera: ${cfgW.sort((a, b) => b.count - a.count).map(i => i.title.split(':')[0]).join(', ')}. Es normal con muchos mods y casi nunca afecta. No es de tus XML.` });
+    }
     for (const i of issues) if (ctx.mine && i.name && ctx.mine(i.name)) { i.mine = true; if (i.sev === 'info') i.sev = 'warn'; }
     const order = { err: 0, warn: 1, info: 2 };
     issues.sort((a, b) => (b.mine ? 1 : 0) - (a.mine ? 1 : 0) || order[a.sev] - order[b.sev] || a.group.localeCompare(b.group));

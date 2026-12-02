@@ -159,7 +159,7 @@ ipcMain.handle('pick-log', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { title: 'Elige un log del servidor (.RPT, .ADM o script.log)', properties: ['openFile'], filters: [{ name: 'Logs', extensions: ['rpt', 'RPT', 'adm', 'ADM', 'log', 'txt'] }] });
   if (r.canceled || !r.filePaths[0]) return { ok: false };
-  const p = r.filePaths[0], size = fs.statSync(p).size, max = 4 * 1024 * 1024;
+  const p = r.filePaths[0], size = fs.statSync(p).size, max = 24 * 1024 * 1024;
   const fd = fs.openSync(p, 'r'); const len = Math.min(size, max); const b = Buffer.alloc(len);
   fs.readSync(fd, b, 0, len, size - len); fs.closeSync(fd);
   return { ok: true, name: path.basename(p), text: b.toString('utf8'), cut: size > max, size };

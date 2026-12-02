@@ -5,7 +5,7 @@
 **Nuevo**
 - Pestaña **7. Servidor**: conexión **SFTP** (cifrada, con huella del servidor) o FTP a tu hosting. Baja la misión, enseña los cambios y la sube.
 - **Diagnóstico de la misión**: XML roto, archivos que faltan, categorías y zonas que no existen, types repetidos, eventos sin posiciones, restos que no se cargan. Arreglos con un clic.
-- **Lector de logs** (`.RPT` y `script.log`): explica en español los errores de la economía y de los mods, y enseña lo que el log dice de tu trabajo.
+- **Lector de logs** (`.RPT`, `script.log` y `crash.log`): explica en español los errores de la economía y de los mods (dice qué mod falló), y enseña lo que el log dice de tu trabajo. Lee los logs aunque el servidor siga escribiendo en ellos, y si no puede leerlos lo dice en vez de dar un falso "todo bien".
 - Exportar no reescribe los archivos que no cambiaron.
 
 **Seguridad**

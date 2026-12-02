@@ -264,14 +264,15 @@ async function listLogs(cfg) {
       .sort((a, b) => (b.date - a.date) || b.name.localeCompare(a.name));
   });
 }
-async function getLog(cfg, name, maxBytes = 4 * 1024 * 1024) {
+async function getLog(cfg, name, maxBytes = 24 * 1024 * 1024) {
   if (/[\\/]/.test(name)) throw new Error('Nombre inválido');
   return withClient(cfg, async S => {
     const remote = rjoin(cfg.logsPath, name);
     let size = null;
     try { const e = (await S.list(cfg.logsPath)).find(f => f.name === name); if (e) size = e.size; } catch (_) { }
     const start = size > maxBytes ? size - maxBytes : 0;
-    const b = await S.read(remote, size, start);
+    // los logs crecen mientras el servidor escribe: no se exige el tamaño exacto
+    const b = await S.read(remote, null, start);
     return { text: b.toString('utf8'), cut: start > 0, size };
   });
 }
