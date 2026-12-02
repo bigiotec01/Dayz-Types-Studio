@@ -115,6 +115,8 @@
     // types: duplicados y límites
     const L = limitsSets(files);
     const hasLimits = L.category.size > 0;
+    if (!hasLimits) add({ sev: 'warn', group: 'Archivos que faltan', title: 'No pude leer cfglimitsdefinition.xml', detail: 'Sin ese archivo no puedo revisar si las categorías, zonas y tiers existen. Esa parte de la revisión se saltó.' });
+    if (!files['cfgeventspawns.xml']) add({ sev: 'warn', group: 'Archivos que faltan', title: 'No pude leer cfgeventspawns.xml', detail: 'Sin ese archivo no puedo revisar las posiciones de los eventos. Esa parte de la revisión se saltó.' });
     const seen = {}; // name -> [rel]
     const missing = { category: {}, usage: {}, value: {}, tag: {} }; // val -> Set(rel)
     for (const rel of order.types) {
@@ -210,7 +212,12 @@
         if (n && !typeKnown(n) && !(ctx.known && ctx.known(n))) add({ sev: 'info', group: 'Spawnable', title: `${n} está en ${rel} pero no tiene type`, detail: 'Si es un vehículo de evento está bien. Si es un item de loot, sin type no va a salir.' });
       }
     }
-    return { issues, files, order };
+    // resumen de lo que se revisó (para que se vea que de verdad leyó todo)
+    const nTypes = Object.keys(seen).length, nEv = Object.keys(evDefs).length;
+    const nPos = Object.values(spawns).reduce((a, x) => a + x.c, 0);
+    const stats = [`${Object.keys(files).length} archivos`, `${order.types.length} archivos de types (${nTypes} items)`, `${nEv} eventos`, `${nPos} posiciones`];
+    if (!nTypes) add({ sev: 'err', group: 'Archivos que faltan', title: 'No encontré ningún type', detail: 'No pude leer ningún archivo de types (ni db/types.xml). La revisión no sirve así: revisa que la carpeta de la misión sea la correcta.' });
+    return { issues, files, order, stats };
   }
 
   // ---------- lectura de logs ----------

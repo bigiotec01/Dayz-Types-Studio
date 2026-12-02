@@ -1587,7 +1587,7 @@
     DG.res = DIAG.analyzeMission(mis, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) });
     const mine = myNames();
     for (const i of DG.res.issues) if ([...mine].some(n => key(i.title).includes(n))) i.mine = true;
-    renderDiag(`Misión: ${mis.fromServer ? mis.remote : mis.dir}`, DG.res.issues);
+    renderDiag(`Misión: ${mis.fromServer ? mis.remote : mis.dir}`, DG.res.issues, `<div class="notes">📊 Revisé: ${DG.res.stats.map(esc).join(' · ')}</div>`);
   }
   async function runLogDiag(fromSrv) {
     if (!hasSrvApi()) return info('Diagnóstico', '<p>Esto funciona en la app de escritorio.</p>');
