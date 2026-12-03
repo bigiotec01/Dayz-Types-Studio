@@ -1,5 +1,17 @@
 # Cambios
 
+## 2.1.0 — más fácil
+
+- **Pantalla de inicio "¿Qué quieres hacer?"** con 3 botones: agregar un mod, poner un vehículo en el mapa y revisar el servidor.
+- **Modo avanzado**: las pestañas Types, Spawnable y Persistencia quedan escondidas hasta que lo actives.
+- **Asistente "Poner un vehículo en el mapa"**: eliges el vehículo de la lista de tu servidor, la app **pregunta si ya tienes su type** (y te dice en qué archivo está) y no lo crea si ya existe. El evento sale bien armado (nombre `Vehicle…`, Children, cantidades, remove_damaged).
+- **Exportar más claro**:
+  - una frase arriba dice qué vas a agregar y qué se quita;
+  - se esconden los nombres de archivos que no se usan;
+  - los types y spawnable que ya tienes en otro archivo **no se vuelven a subir**, con la opción "subirlos igual";
+  - nunca marca para borrar un archivo solo porque esta vez no subes types.
+- **Ayuda ❓** en cada campo de eventos y types, en lenguaje simple.
+
 ## 2.0.1
 
 **Arreglos importantes**

@@ -8,18 +8,20 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.0.1</small></div>
+  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.1</small></div>
   <nav id="tabs">
-    <button data-tab="import" class="active">1. Importar</button>
-    <button data-tab="types">2. Types</button>
-    <button data-tab="spawn">3. Spawnable</button>
+    <button data-tab="home" class="active">🏠 Inicio</button>
+    <button data-tab="import">1. Importar</button>
+    <button data-tab="types" data-adv>2. Types</button>
+    <button data-tab="spawn" data-adv>3. Spawnable</button>
     <button data-tab="events">4. Eventos</button>
-    <button data-tab="persist">5. Persistencia</button>
+    <button data-tab="persist" data-adv>5. Persistencia</button>
     <button data-tab="export">6. Exportar</button>
     <button data-tab="server">7. Servidor 🩺</button>
+    <label class="advtoggle" title="Muestra las pestañas para editar a mano types, spawnable y persistencia"><input type="checkbox" id="advMode"> Modo avanzado</label>
   </nav>
   <div class="hdr-right">
-    <label class="jobbox" title="Cada trabajo es un proyecto separado: lo de uno no se mezcla con otro">Trabajo
+    <label class="jobbox" title="Un trabajo es como una carpeta de proyecto (por ejemplo, un mod). No es el nombre de un evento ni de un archivo: lo de un trabajo no se mezcla con otro.">Trabajo
       <select id="jobSel"></select>
     </label>
     <button id="jobNew" class="ghost" title="Nuevo trabajo (empieza vacío)">＋</button>
@@ -41,7 +43,24 @@
 
 <main>
 <!-- IMPORTAR -->
-<section id="tab-import" class="tab active">
+<!-- INICIO -->
+<section id="tab-home" class="tab active">
+  <div class="home">
+    <h1>¿Qué quieres hacer?</h1>
+    <div class="homecards">
+      <button class="homecard" id="hMod"><span class="hi">📦</span><b>Agregar un mod nuevo</b><span>Arrastra los PBO del mod y la app te arma sus types, spawnable y, si es un vehículo, su evento.</span></button>
+      <button class="homecard" id="hVeh"><span class="hi">🚗</span><b>Poner un vehículo en el mapa</b><span>Eliges el vehículo, cuántos quieres y dónde salen. Si ya tienes su type, no se repite.</span></button>
+      <button class="homecard" id="hSrv"><span class="hi">🩺</span><b>Revisar mi servidor</b><span>Busca errores en tu misión y en los logs, y te explica qué pasa en español.</span></button>
+    </div>
+    <div class="homefoot">
+      <button id="hExport" class="primary">🚀 Exportar lo que hice</button>
+      <span class="muted small">Trabajo actual: <b id="hJob"></b> · <span id="hStats"></span></span>
+    </div>
+    <p class="muted small">Para editar a mano types, spawnable y persistencia, marca <b>Modo avanzado</b> arriba.</p>
+  </div>
+</section>
+
+<section id="tab-import" class="tab">
   <div class="grid2">
     <div class="card">
       <h2>Subir PBO o archivos</h2>

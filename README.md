@@ -4,7 +4,7 @@
 
 > 🇺🇸 *A Windows desktop editor for DayZ server economy files (types, spawnabletypes, events, eventspawns, globals). It reads classnames straight from mod PBOs, suggests values, places vehicle spawns with iZurvive, safely patches your mission over SFTP/FTP, and diagnoses server logs. Interface in Spanish.*
 
-![Editor de types](docs/02-types.png)
+![Inicio](docs/00-inicio.png)
 
 ## Descargar
 
@@ -18,6 +18,13 @@ Funciona en Windows 10 y 11 de 64 bits.
 > ⚠️ El instalador no está firmado con un certificado de pago, así que Windows SmartScreen puede decir *"Windows protegió tu PC"*. Toca **Más información → Ejecutar de todas formas**. El código está aquí completo para que cualquiera lo revise, y el `.exe` lo compila GitHub Actions directamente desde este código.
 
 ## Qué hace
+
+Al abrirla te pregunta **¿Qué quieres hacer?**:
+- 📦 **Agregar un mod nuevo**
+- 🚗 **Poner un vehículo en el mapa**: lo eliges de la lista de tu servidor, te pregunta si ya tienes su type (si ya existe, no lo repite) y luego marcas dónde sale.
+- 🩺 **Revisar mi servidor**
+
+Las pestañas de abajo están para quien quiere más control. Types, Spawnable y Persistencia aparecen al marcar **Modo avanzado**.
 
 | | |
 |---|---|
@@ -34,6 +41,8 @@ Cada **trabajo** (un mod, un evento, un paquete) se guarda aparte, para que no q
 <details>
 <summary>📸 Más capturas</summary>
 
+![Poner un vehículo](docs/07-poner-vehiculo.png)
+![Editor de types](docs/02-types.png)
 ![Importar](docs/01-importar.png)
 ![Asistente de vehículo](docs/03-asistente-vehiculo.png)
 ![Eventos y posiciones](docs/04-eventos.png)
@@ -44,11 +53,10 @@ Cada **trabajo** (un mod, un evento, un paquete) se guarda aparte, para que no q
 
 ## Cómo se usa (lo básico)
 
-1. **Trabajo nuevo** (＋ arriba) con el nombre del mod.
-2. **1. Importar**: arrastra los PBO del mod y toca **✨ Sugerir valores a los nuevos**.
-3. Si es un vehículo: **🚗 Asistente: vehículo completo** y después marca dónde aparece en **4. Eventos**.
-4. **6. Exportar → 🚀 Exportar**, revisa los cambios y toca **Guardar**.
-5. Sube los archivos que te indica (o deja que la app los suba por SFTP) y reinicia el servidor.
+1. **Trabajo nuevo** (＋ arriba): un trabajo es como la carpeta de un proyecto.
+2. En **Inicio**, elige lo que quieres hacer y sigue los pasos.
+3. **🚀 Exportar**: la frase de arriba te dice qué se agrega y qué se quita. Revisa y toca **Guardar**.
+4. Deja que la app lo suba por SFTP (o súbelo tú) y reinicia el servidor.
 
 ## Seguridad
 

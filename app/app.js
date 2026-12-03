@@ -65,7 +65,7 @@
     saveNow(); jobs.current = id; saveJobs(); loadCurrentJob(); renderJobs();
     $('#mapSel').value = S.map;
     log(`Trabajo: ${S.jobName}. Lo que importes aquí no se mezcla con otros trabajos.`);
-    showTab('import');
+    showTab('home');
   }
   function lifetimeLabel(sec) {
     sec = +sec;
@@ -111,7 +111,7 @@
   function showTab(t) {
     $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
     $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
-    ({ import: renderSummary, types: renderTypes, spawn: renderSpawn, events: renderEvents, persist: renderPersist, export: renderExport, server: renderServer })[t]();
+    ({ home: renderHome, import: renderSummary, types: renderTypes, spawn: renderSpawn, events: renderEvents, persist: renderPersist, export: renderExport, server: renderServer })[t]();
   }
 
   // ---------- importar ----------
@@ -1217,12 +1217,28 @@
     const cleanOff = new Set(), cleanOn = new Set(); // lo que el usuario desmarcó / marcó
     let plan = null;
 
+    // types y spawnable que ya existen en tu misión (en archivos que no son vanilla): no se vuelven a subir
+    const have = { types: {}, spawn: {} };
+    {
+      const mf = DIAG.missionFiles(mis), lo = DIAG.loadOrder(mf['cfgeconomycore.xml']);
+      const idx = (rels, skip, tag) => { const o = {}; for (const rel of rels) { if (key(rel) === skip || !mf[rel]) continue; for (const m of mf[rel].matchAll(new RegExp('<' + tag + '\\s+name\\s*=\\s*"([^"]+)"', 'gi'))) (o[key(m[1])] = o[key(m[1])] || []).push(rel); } return o; };
+      have.types = idx(lo.types, 'db/types.xml', 'type');
+      have.spawn = idx(lo.spawnabletypes, 'cfgspawnabletypes.xml', 'type');
+    }
+    let incDup = false;
     function compute(selG, fn, selE) {
       const chosen = selG.flatMap(g => groups[g]);
+      const mineF = new Set([fn.types, fn.spawn, ...((S.manifest && S.manifest.files) || [])].filter(Boolean).map(f => 'db/' + key(f)));
+      const elsewhere = (ix, n) => (ix[key(n)] || []).filter(r => !mineF.has(key(r)));
+      const skipped = new Map();
       // los eventos se eligen aparte: se puede subir solo un evento aunque sus types ya estén en el servidor
       const evs = (S.events || []).filter(e => selE.includes(e.name));
       const writes = [], cards = [], warns = [];
-      const withType = chosen.filter(i => i.type), withSpawn = chosen.filter(i => i.spawn);
+      let withType = chosen.filter(i => i.type && !i.skipExport), withSpawn = chosen.filter(i => i.spawn && !i.skipExport);
+      for (const i of chosen) if (i.skipExport) skipped.set(i.name, 'marcado como "ya lo tengo"');
+      // se detectan siempre; solo se dejan fuera si no marcaste "subirlos igual"
+      withType = withType.filter(i => { const e = elsewhere(have.types, i.name); if (e.length) { skipped.set(i.name, e[0]); return incDup; } return true; });
+      withSpawn = withSpawn.filter(i => { const e = elsewhere(have.spawn, i.name); if (e.length) { if (!skipped.has(i.name)) skipped.set(i.name, e[0]); return incDup; } return true; });
       const ecoEntries = [], ourFiles = [];
       const addDb = (fname, content, type) => {
         ourFiles.push(fname);
@@ -1240,7 +1256,8 @@
       const ourNames = new Set(ourFiles.map(key)); // archivos de este trabajo (cambien o no)
       const man = S.manifest || { files: [], events: [] };
       const found = [];
-      for (const f of man.files || []) if (!ourNames.has(key(f)) && dbHas.has(key(f))) found.push({ id: 'f:' + f, kind: 'oldfile', name: f, label: `Archivo viejo de este trabajo: <b>db/${esc(f)}</b> → se renombra a .bak y se quita de cfgeconomycore` });
+      const formNames = [fn.types, fn.spawn, fn.events].filter(Boolean).map(key);
+      for (const f of man.files || []) if (!ourNames.has(key(f)) && !formNames.includes(key(f)) && dbHas.has(key(f))) found.push({ id: 'f:' + f, kind: 'oldfile', name: f, label: `Archivo viejo de este trabajo: <b>db/${esc(f)}</b> → se renombra a .bak y se quita de cfgeconomycore` });
       const evNames = new Set(evs.map(e => key(e.name)));
       for (const e of man.events || []) if (!evNames.has(key(e))) found.push({ id: 'e:' + e, kind: 'oldevent', name: e, label: `Evento que ya no está en este trabajo: <b>${esc(e)}</b> → se quitan sus posiciones` });
       for (const r of mis.missingRefs || []) if (!ourNames.has(key(r.name))) found.push({ id: 'm:' + r.folder + '/' + r.name, kind: 'missingref', name: r.name, label: `cfgeconomycore carga <b>${esc(r.folder + '/' + r.name)}</b> pero no existe → se quita la línea` });
@@ -1310,7 +1327,15 @@
         warns.push(`Quedarían <b>repetidos</b> con ${lf.map(f => `<b>db/${esc(f)}</b>`).join(', ')} (${[...leftT, ...leftE].slice(0, 5).map(x => esc(x[0])).join(', ')}${leftT.length + leftE.length > 5 ? '…' : ''}). Ponle a tu archivo ese mismo nombre para reemplazarlo, o márcalo en 🧹 Restos para quitarlo.`);
       }
       const blocking = warns.some(w => /inválido/.test(w));
-      return { writes, cards, warns, found, blocking, evs, dupFiles };
+      // resumen en una frase
+      const nPos = evs.reduce((a, e) => a + (S.positions[e.name] || []).length, 0);
+      const removedL = found.filter(isOn).map(f => f.name);
+      const parts = [];
+      if (withType.length) parts.push(`${withType.length} type(s)`);
+      if (withSpawn.length) parts.push(`${withSpawn.length} spawnable`);
+      if (evs.length) parts.push(`${evs.length} evento(s) con ${nPos} posición(es)`);
+      const summary = writes.length ? `📝 <b>Vas a agregar:</b> ${parts.join(', ') || 'cambios en la configuración'}. <b>Se quita:</b> ${removedL.length ? removedL.map(esc).join(', ') : 'nada'}.` : '';
+      return { writes, cards, warns, found, blocking, evs, dupFiles, summary, skipped: [...skipped], use: { types: withType.length > 0, spawn: withSpawn.length > 0, events: evs.length > 0 } };
     }
 
     const b = await modal('🚀 Exportar a mi servidor', `
@@ -1321,11 +1346,11 @@
           ${gNames.length ? '<div class="muted small">Types y spawnable de:</div>' : ''}
           <div class="mlist" id="xpGroups">${gNames.map(g => `<label class="mcheck"><input type="checkbox" data-g="${esc(g)}" ${groups[g].some(i => i.isNew) ? 'checked' : ''}> <b>${esc(stemName(g))}</b> <span class="muted small">${groups[g].length} items</span></label>`).join('')}</div>
           ${(S.events || []).length ? `<div class="muted small" style="margin-top:6px">Eventos (vehículos y sus posiciones):</div><div class="mlist" id="xpEvents">${S.events.map(e => `<label class="mcheck"><input type="checkbox" data-e="${esc(e.name)}" checked> 🚗 <b>${esc(e.name)}</b> <span class="muted small">${e.children.length} modelo(s)</span></label>`).join('')}</div>` : ''}
-          <h3>Nombres de los archivos</h3>
+          <h3 class="xfnames">Nombres de los archivos</h3>
           <label class="mlabel">Types<input id="xfTypes" spellcheck="false"></label>
           <label class="mlabel">Spawnable<input id="xfSpawn" spellcheck="false"></label>
           <label class="mlabel">Eventos<input id="xfEvents" spellcheck="false"></label>
-          <p class="muted small">Ponles el nombre que quieras (terminado en .xml). Si ya existe un archivo con ese nombre en db, se reemplaza.</p>
+          <p class="muted small xfnames">Ponles el nombre que quieras (terminado en .xml). Si ya existe un archivo con ese nombre en db, se reemplaza.</p>
           <div id="xpClean"></div>
         </div>
         <div>
@@ -1351,12 +1376,17 @@
         const render = () => {
           plan = compute(selG(), names(), selE());
           $('#xpClean', body).innerHTML = plan.found.length ? `<h3>🧹 Restos para limpiar</h3><div class="mlist">${plan.found.map(f => `<label class="mcheck"><input type="checkbox" data-c="${esc(f.id)}" ${(f.defOff ? cleanOn.has(f.id) : !cleanOff.has(f.id)) ? 'checked' : ''}> <span class="small">${f.label}</span></label>`).join('')}</div>` : '<p class="muted small">🧹 No encontré restos viejos.</p>';
-          $('#xpWarn', body).innerHTML = plan.warns.length ? `<div class="warns">⚠ ${plan.warns.join('<br>⚠ ')}</div>` : (plan.writes.length ? '<div class="notes">✔ Todo se ve bien.</div>' : '<div class="notes">✔ Tu misión ya tiene todo esto. No hay nada que guardar.</div>');
+          for (const k in F) { const lab = F[k].closest('label'); if (lab) lab.style.display = plan.use[k] ? '' : 'none'; }
+          const anyF = Object.values(plan.use).some(Boolean);
+          $$('.xfnames', body).forEach(x => { x.style.display = anyF ? '' : 'none'; });
+          const sk = plan.skipped.length ? `<div class="notes">ℹ️ <b>Ya los tienes en tu servidor</b>${incDup ? ' (los vas a subir igual)' : ', no los subo de nuevo'}: ${plan.skipped.slice(0, 8).map(([n, f]) => `${esc(n)} <span class="muted small">(${esc(f)})</span>`).join(', ')}${plan.skipped.length > 8 ? '…' : ''}<label class="mcheck" style="margin-top:4px"><input type="checkbox" id="xpIncDup" ${incDup ? 'checked' : ''}> Subirlos igual (quedarían repetidos)</label></div>` : '';
+          $('#xpWarn', body).innerHTML = (plan.summary ? `<div class="xsum">${plan.summary}</div>` : '') + sk + (plan.warns.length ? `<div class="warns">⚠ ${plan.warns.join('<br>⚠ ')}</div>` : (plan.writes.length ? '<div class="notes">✔ Todo se ve bien.</div>' : '<div class="notes">✔ Tu misión ya tiene todo esto. No hay nada que guardar.</div>'));
           $('#xpChanges', body).innerHTML = plan.cards.join('') || '<p class="muted">Nada que guardar.</p>';
         };
         for (const k in F) F[k].oninput = () => { F[k].dataset.touched = 1; F[k].classList.toggle('bad', !!F[k].value.trim() && !/^[A-Za-z0-9_.\-]+\.xml$/i.test(F[k].value.trim())); render(); };
         body.onchange = e => {
           if (e.target.type !== 'checkbox') return; // los nombres ya se actualizan al escribir
+          if (e.target.id === 'xpIncDup') incDup = e.target.checked;
           if (e.target.dataset.c !== undefined) { const id = e.target.dataset.c; if (e.target.checked) { cleanOff.delete(id); cleanOn.add(id); } else { cleanOff.add(id); cleanOn.delete(id); } }
           if (e.target.dataset.g !== undefined) fill();
           render();
@@ -1421,7 +1451,7 @@
     localStorage.removeItem(jobKey(j.id));
     jobs.list = jobs.list.filter(x => x.id !== j.id);
     if (!jobs.list.length) { const id = 'j' + Date.now(); jobs.list.push({ id, name: 'Mi trabajo', updated: Date.now() }); }
-    jobs.current = jobs.list[0].id; saveJobs(); loadCurrentJob(); renderJobs(); $('#mapSel').value = S.map; showTab('import');
+    jobs.current = jobs.list[0].id; saveJobs(); loadCurrentJob(); renderJobs(); $('#mapSel').value = S.map; showTab('home');
   };
   async function promptJobName(title, label, def) {
     const b = await modal(title, `<label class="mlabel">${esc(label)}<input id="mName" value="${esc(def || '')}" spellcheck="false" maxlength="40"></label><div id="mErr" class="merr"></div>`, {
@@ -1651,10 +1681,173 @@
   $('#dLogSrv').onclick = () => runLogDiag(true);
   $('#dLogPc').onclick = () => runLogDiag(false);
 
+  // ---------- 2.1: inicio, modo avanzado, poner vehículo, ayuda ----------
+  function renderHome() {
+    $('#hJob').textContent = S.jobName || '';
+    const ni = Object.keys(S.items).length, ne = (S.events || []).length;
+    $('#hStats').textContent = `${ni} item(s), ${ne} evento(s)`;
+  }
+  function applyAdv() {
+    let on = false; try { on = localStorage.getItem('dzts-adv') === '1'; } catch (_) { }
+    $('#advMode').checked = on;
+    $$('#tabs [data-adv]').forEach(b => { b.hidden = !on; });
+    const cur = $('#tabs button.active');
+    if (cur && cur.hidden) showTab('home');
+  }
+  $('#advMode').onchange = e => { try { localStorage.setItem('dzts-adv', e.target.checked ? '1' : '0'); } catch (_) { } applyAdv(); };
+  $('#hMod').onclick = () => showTab('import');
+  $('#hVeh').onclick = () => placeVehicle();
+  $('#hSrv').onclick = () => showTab('server');
+  $('#hExport').onclick = () => { showTab('export'); exportWizard(); };
+
+  // Asistente "Poner un vehículo en el mapa": usa la lista de tu servidor y pregunta si ya tienes el type
+  async function placeVehicle() {
+    if (!hasSrvApi()) return info('Poner un vehículo', '<p>Esto funciona en la app de escritorio.</p>');
+    const mis = await getMission('🚗 Poner un vehículo en el mapa');
+    if (!mis) return;
+    const files = DIAG.missionFiles(mis), order = DIAG.loadOrder(files['cfgeconomycore.xml']);
+    const where = {}, cand = {};
+    const evChild = new Set();
+    for (const rel of order.events) {
+      const t = files[rel]; if (!t) continue;
+      for (const m of t.matchAll(/<event\s+name\s*=\s*"(Vehicle[^"]*)"[\s\S]*?<\/event>/gi)) for (const c of m[0].matchAll(/<child[^>]*type\s*=\s*"([^"]+)"/gi)) evChild.add(key(c[1]));
+    }
+    for (const rel of order.types) {
+      const t = files[rel]; if (!t) continue;
+      const d = new DOMParser().parseFromString(t, 'text/xml');
+      if (d.getElementsByTagName('parsererror')[0]) continue;
+      for (const ty of d.getElementsByTagName('type')) {
+        const n = ty.getAttribute('name'); if (!n) continue;
+        where[key(n)] = { name: n, file: rel };
+        const catEl = ty.getElementsByTagName('category')[0];
+        const cat = key(catEl ? catEl.getAttribute('name') || '' : '');
+        const kind = P.classifyChain([key(n)], '');
+        if (kind === 'vehiclepart' || cat === 'vehiclesparts') continue;
+        if (cat === 'vehicles' || kind === 'vehicle' || evChild.has(key(n))) cand[key(n)] = n;
+      }
+    }
+    for (const it of itemsArr()) if (it.kind === 'vehicle') cand[key(it.name)] = it.name;
+    const list = Object.values(cand).sort((a, b) => a.localeCompare(b));
+    const choice = {}; // nombre -> 'have' | 'new'
+    const b = await modal('🚗 Poner un vehículo en el mapa', `
+      <p><b>1.</b> ¿Qué vehículo? <span class="muted small">(de tu servidor y de tu trabajo)</span></p>
+      <input id="pvSearch" placeholder="🔎 Buscar… (ej. cessna, sedan, truck)" spellcheck="false" style="width:100%">
+      <div class="mlist" id="pvList" style="max-height:200px;overflow:auto;margin-top:6px">${list.map(n => `<label class="mcheck" data-row="${esc(key(n))}"><input type="checkbox" data-pv="${esc(n)}"> <b>${esc(n)}</b> <span class="muted small">${where[key(n)] ? 'type en ' + esc(where[key(n)].file) : 'de tu trabajo'}</span></label>`).join('') || '<div class="muted small">No encontré vehículos. Escribe el classname abajo.</div>'}</div>
+      <label class="mlabel">¿No está en la lista? Escribe su classname exacto<input id="pvOther" spellcheck="false" placeholder="ej. Cessna182S_CAP"></label>
+      <p style="margin-top:10px"><b>2.</b> ¿Ya tienes el type de ese vehículo?</p>
+      <div id="pvTypes" class="muted small">Elige un vehículo arriba.</div>
+      <p style="margin-top:10px"><b>3.</b> ¿Cuántos y cómo se llama el evento?</p>
+      <div class="mgrid">
+        <label class="mlabel">¿Cuántos en el mapa a la vez?<input id="pvNom" type="number" min="1" step="1" value="1"></label>
+        <label class="mlabel">Nombre del evento<input id="pvName" spellcheck="false"></label>
+      </div>
+      <p class="muted small">Sale uno nuevo solo cuando uno se arruina o desaparece. Si eliges varios modelos, en cada posición sale uno al azar.</p>
+      <div id="mErr" class="merr"></div>`, {
+      okText: 'Seguir: marcar dónde sale', wide: true,
+      onOpen: body => {
+        const sel = () => { const s = $$('[data-pv]:checked', body).map(i => i.dataset.pv); const o = $('#pvOther', body).value.trim(); if (o && !s.some(x => key(x) === key(o))) s.push(o); return s; };
+        const draw = () => {
+          const s = sel();
+          $('#pvTypes', body).innerHTML = s.length ? s.map(n => {
+            const w = where[key(n)];
+            if (!choice[n]) choice[n] = w ? 'have' : 'new';
+            return `<div class="pvq">${w ? `✔ <b>${esc(n)}</b>: ya tienes su type en <code>${esc(w.file)}</code>.` : `🆕 <b>${esc(n)}</b>: no encontré su type en tu servidor.`}<br>
+              <select data-pt="${esc(n)}"><option value="have" ${choice[n] === 'have' ? 'selected' : ''}>${w ? 'Ya lo tengo: NO crear type (recomendado)' : 'Ya lo tengo en otro lado: no crear type'}</option><option value="new" ${choice[n] === 'new' ? 'selected' : ''}>${w ? 'Crear otro type (quedaría repetido)' : 'Crear su type (recomendado)'}</option></select></div>`;
+          }).join('') : 'Elige un vehículo arriba.';
+          const nm = $('#pvName', body);
+          if (!nm.dataset.touched) nm.value = s.length === 1 ? 'Vehicle' + s[0].replace(/[^A-Za-z0-9_]/g, '') : (s.length ? 'VehicleNuevos' : '');
+        };
+        $('#pvSearch', body).oninput = e => { const q = key(e.target.value.trim()); $$('[data-row]', body).forEach(r => { r.style.display = !q || r.dataset.row.includes(q) ? '' : 'none'; }); };
+        $('#pvName', body).oninput = e => { e.target.dataset.touched = 1; };
+        $('#pvOther', body).oninput = draw;
+        body.onchange = e => { if (e.target.dataset.pt) { choice[e.target.dataset.pt] = e.target.value; return; } if (e.target.dataset.pv !== undefined) draw(); };
+        body._sel = sel;
+      },
+      validate: body => {
+        const s = body._sel();
+        if (!s.length) return 'Elige al menos un vehículo.';
+        let nm = $('#pvName', body).value.trim();
+        if (!/^[A-Za-z0-9_]+$/.test(nm)) return 'Nombre de evento inválido (solo letras, números y _).';
+        if (!/^Vehicle/.test(nm)) { nm = 'Vehicle' + nm; $('#pvName', body).value = nm; }
+        if (!(+$('#pvNom', body).value >= 1)) return 'La cantidad debe ser 1 o más.';
+        return null;
+      }
+    });
+    if (!b) return;
+    const sel = b._sel(), nom = Math.round(+$('#pvNom', b).value), name = $('#pvName', b).value.trim();
+    const created = [], kept = [];
+    for (const n of sel) {
+      const ch = choice[n] || (where[key(n)] ? 'have' : 'new');
+      if (ch === 'new') {
+        let it = S.items[key(n)];
+        if (!it) it = addItem({ name: n, source: 'manual', kind: 'vehicle' }, { isNew: true, suggest: true });
+        it.kind = 'vehicle'; it.skipExport = false;
+        if (!it.type) applySuggest(it);
+        created.push(n);
+      } else {
+        const it = S.items[key(n)]; if (it) it.skipExport = true; // ya existe en el servidor: no se vuelve a subir
+        kept.push(n);
+      }
+    }
+    let ev = S.events.find(e => e.name === name);
+    if (!ev) { ev = newEvent(name, []); S.events.push(ev); }
+    ev.children = sel.map(n => ({ type: n, min: 0, max: nom, lootmin: 0, lootmax: 0 }));
+    ev.nominal = nom; ev.min = nom; ev.max = nom; ev.active = 1; ev.position = 'fixed'; ev.limit = 'mixed'; ev.flags.remove_damaged = 1;
+    if (!S.positions[name]) S.positions[name] = [];
+    save();
+    selEvent = name;
+    showTab('events');
+    await info('✔ Evento listo: ahora marca dónde sale', `<ul>
+      <li>Evento <b>${esc(name)}</b>: ${nom} a la vez, ${sel.map(esc).join(' / ')}.</li>
+      ${kept.length ? `<li>Type que ya tienes (no se crea): ${kept.map(esc).join(', ')}.</li>` : ''}
+      ${created.length ? `<li>Type nuevo: ${created.map(esc).join(', ')}.</li>` : ''}</ul>
+      <p><b>Ahora:</b> agrega ${nom === 1 ? 'la posición' : `al menos ${nom} posiciones`} con <b>🗺️ Agregar con iZurvive</b> (o pega las coordenadas). Elige un lugar plano y despejado.</p>
+      <p>Cuando termines, toca <b>🚀 Exportar</b>.</p>`);
+  }
+
+  // Ayuda ❓ en lenguaje simple
+  const HELP = {
+    'e:nominal': 'Cuántos de este evento quieres en el mapa al mismo tiempo.',
+    'e:min': 'Si hay menos que este número, el servidor pone más (hasta el nominal).',
+    'e:max': 'Lo máximo que puede haber de este evento a la vez.',
+    'e:lifetime': 'Cada cuántos segundos el servidor revisa este evento.',
+    'e:restock': 'Segundos de espera antes de reponer. 0 = sin espera.',
+    'e:saferadius': 'No aparece si hay un jugador a menos de esta distancia (metros).',
+    'e:distanceradius': 'Distancia mínima entre dos del mismo evento (metros).',
+    'e:cleanupradius': 'Radio en que se limpian restos del evento (metros).',
+    'e:position': 'fixed = solo en las posiciones que marcas (lo normal para vehículos).',
+    'e:limit': 'mixed = cuenta todos los modelos juntos (lo normal para vehículos).',
+    'e:secondary': 'Evento extra que sale junto a este (ej. zombis). Normalmente vacío.',
+    'ef:deletable': 'Si se puede borrar al limpiar el área. Normalmente apagado.',
+    'ef:init_random': 'Reparte al azar al arrancar. Normalmente apagado.',
+    'ef:remove_damaged': 'Si el vehículo se arruina, se borra y sale uno nuevo. Déjalo marcado.',
+    'f:nominal': 'Cuántos de este item quieres en el mapa a la vez. 0 = no sale como loot.',
+    'f:min': 'Si hay menos que esto, el servidor repone hasta el nominal.',
+    'f:lifetime': 'Segundos que dura tirado en el suelo antes de desaparecer.',
+    'f:restock': 'Segundos de espera antes de reponer. 0 = sin espera.',
+    'f:quantmin': 'Cantidad mínima con que aparece (balas, agua…). -1 = normal.',
+    'f:quantmax': 'Cantidad máxima con que aparece. -1 = normal.',
+    'f:cost': 'Prioridad al spawnear. Normalmente 100.',
+    'f:category': 'Qué tipo de cosa es (armas, ropa, comida…). Tiene que existir en cfglimitsdefinition.xml.',
+  };
+  function addHelp(root) {
+    if (!root) return;
+    for (const el of root.querySelectorAll('[data-e],[data-ef],[data-f]')) {
+      const k = el.dataset.e !== undefined ? 'e:' + el.dataset.e : el.dataset.ef !== undefined ? 'ef:' + el.dataset.ef : 'f:' + el.dataset.f;
+      const tip = HELP[k]; if (!tip) continue;
+      const lab = el.closest('label'); if (!lab || lab.querySelector('.help')) continue;
+      const h = document.createElement('span'); h.className = 'help'; h.textContent = '❓'; h.title = tip;
+      if (el.type === 'checkbox') lab.appendChild(h); else lab.insertBefore(h, el);
+      lab.title = tip;
+    }
+  }
+  new MutationObserver(() => { addHelp($('#eventEditor')); addHelp($('#typeEditor')); }).observe(document.body, { childList: true, subtree: true });
+
   // ---------- inicio ----------
   loadJobs(); loadCurrentJob(); renderJobs();
   $('#mapSel').value = S.map;
   log(`Trabajo: ${S.jobName}. Arrastra tus PBO o XML, o pega classnames.`);
   loadSrv();
+  applyAdv(); renderHome();
   renderSummary();
 })();

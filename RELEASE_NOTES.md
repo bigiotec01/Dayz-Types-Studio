@@ -1,13 +1,12 @@
-## DayZ Types Studio 2.0.1
+## DayZ Types Studio 2.1 — más fácil
 
-**Actualización recomendada si usas 2.0.0.** En la pantalla de Exportar, la 2.0.0 podía marcar para borrar las posiciones de un evento que sí existe, cuando ese evento estaba en una carpeta distinta de `db`.
+- 🏠 **Pantalla de inicio** con 3 botones: agregar un mod, poner un vehículo en el mapa y revisar mi servidor.
+- 🚗 **Poner un vehículo en el mapa**: lo eliges de la lista de tu servidor y la app **te pregunta si ya tienes su type**. Si ya lo tienes, no lo repite.
+- 🚀 **Exportar más claro**: una frase dice qué se agrega y qué se quita, y lo que ya tienes en el servidor no se vuelve a subir.
+- ❓ **Ayuda** en cada campo, en lenguaje simple.
+- ⚙️ **Modo avanzado** para editar a mano types, spawnable y persistencia.
 
-- Exportar busca los eventos en toda la misión y nunca marca solo el borrado de posiciones.
-- Ahora se pueden subir solo eventos, sin volver a subir los types.
-- Avisos nuevos: evento sin modelos y nombre que no empieza con `Vehicle`.
-- El diagnóstico muestra qué revisó.
-
-**Descarga:** `DayZTypesStudio-Setup-2.0.1.exe` (instalador) o `DayZTypesStudio-Portable-2.0.1.exe`.
+**Descarga:** `DayZTypesStudio-Setup-2.1.0.exe` (instalador) o `DayZTypesStudio-Portable-2.1.0.exe`.
 > SmartScreen puede avisar porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
 
 Todos los cambios están en [CHANGELOG.md](CHANGELOG.md).
