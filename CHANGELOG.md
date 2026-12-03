@@ -1,5 +1,15 @@
 # Cambios
 
+## 2.0.1
+
+**Arreglos importantes**
+- Exportar ya **no ofrece borrar posiciones de eventos que sí existen**. Antes solo miraba los eventos de la carpeta `db`, y si un evento estaba en otra carpeta que carga `cfgeconomycore.xml`, lo marcaba como resto y venía seleccionado para borrar. Ahora busca en todos los archivos de la misión, esa opción viene **desmarcada** y no aparece si falta algún archivo.
+- Ahora se pueden **exportar solo los eventos** (por ejemplo, un vehículo cuyo type ya está en el servidor) sin volver a subir los types.
+- Avisa si un evento no tiene modelos en *Children* o si su nombre no empieza con `Vehicle`.
+- El diagnóstico muestra qué revisó (archivos, types, eventos, posiciones) y avisa si se saltó algo.
+- Errores de script del juego base ya no se atribuyen a un mod llamado "scripts".
+- Explicación correcta de las piezas que se sueltan de un vehículo al cargar.
+
 ## 2.0.0 — primera versión pública
 
 **Nuevo**

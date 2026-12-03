@@ -1193,7 +1193,7 @@
     const groups = {};
     for (const it of items) { const g = (it.source || 'manual').split(':')[0]; (groups[g] = groups[g] || []).push(it); }
     const gNames = Object.keys(groups).sort();
-    if (!gNames.length) return info('Exportar', '<p>No hay nada para exportar. Importa un PBO primero.</p>');
+    if (!gNames.length && !(S.events || []).length) return info('Exportar', '<p>No hay nada para exportar. Importa un PBO o crea un evento primero.</p>');
     const mis = await getMission('🚀 Exportar');
     if (!mis) return;
     const dbHas = new Set((mis.dbList || []).map(key));
@@ -1217,9 +1217,10 @@
     const cleanOff = new Set(), cleanOn = new Set(); // lo que el usuario desmarcó / marcó
     let plan = null;
 
-    function compute(selG, fn) {
+    function compute(selG, fn, selE) {
       const chosen = selG.flatMap(g => groups[g]);
-      const evs = evOf(chosen);
+      // los eventos se eligen aparte: se puede subir solo un evento aunque sus types ya estén en el servidor
+      const evs = (S.events || []).filter(e => selE.includes(e.name));
       const writes = [], cards = [], warns = [];
       const withType = chosen.filter(i => i.type), withSpawn = chosen.filter(i => i.spawn);
       const ecoEntries = [], ourFiles = [];
@@ -1244,9 +1245,17 @@
       for (const e of man.events || []) if (!evNames.has(key(e))) found.push({ id: 'e:' + e, kind: 'oldevent', name: e, label: `Evento que ya no está en este trabajo: <b>${esc(e)}</b> → se quitan sus posiciones` });
       for (const r of mis.missingRefs || []) if (!ourNames.has(key(r.name))) found.push({ id: 'm:' + r.folder + '/' + r.name, kind: 'missingref', name: r.name, label: `cfgeconomycore carga <b>${esc(r.folder + '/' + r.name)}</b> pero no existe → se quita la línea` });
       const defined = new Set(evs.map(e => key(e.name))); let sawEvents = false;
-      for (const [f, txt] of Object.entries(mis.dbFiles || {})) if (/<events[\s>]/.test(txt) && !ourNames.has(key(f))) { sawEvents = true; for (const mm of txt.matchAll(/<event\s+name\s*=\s*"([^"]+)"/gi)) defined.add(key(mm[1])); }
-      if (sawEvents && mis.eventspawns) for (const mm of mis.eventspawns.matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>/gi)) {
-        if (!defined.has(key(mm[1])) && !found.some(x => key(x.name) === key(mm[1]))) found.push({ id: 's:' + mm[1], kind: 'orphanspawn', name: mm[1], label: `Posiciones de <b>${esc(mm[1])}</b>, evento que no existe → se quitan` });
+      // eventos definidos en CUALQUIER archivo de la misión (db y otras carpetas que carga cfgeconomycore)
+      const allFiles = DIAG.missionFiles(mis);
+      for (const [f, txt] of Object.entries(allFiles)) {
+        if (!/<events[\s>]/.test(txt || '') || ourNames.has(key(f.replace(/^db\//i, '')))) continue;
+        sawEvents = true;
+        for (const mm of txt.matchAll(/<event\s+name\s*=\s*"([^"]+)"/gi)) defined.add(key(mm[1]));
+      }
+      // si falta algún archivo que carga cfgeconomycore, no se puede saber qué eventos existen: no se ofrece borrar posiciones
+      const unsure = (mis.missingRefs || []).length > 0;
+      if (sawEvents && !unsure && mis.eventspawns) for (const mm of mis.eventspawns.matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>/gi)) {
+        if (!defined.has(key(mm[1])) && !found.some(x => key(x.name) === key(mm[1]))) found.push({ id: 's:' + mm[1], kind: 'orphanspawn', defOff: true, name: mm[1], label: `Posiciones de <b>${esc(mm[1])}</b>: no encontré ese evento en ningún archivo → se quitan (márcalo solo si estás seguro)` });
       }
       // duplicados en otros archivos de db
       const tN = new Set(withType.map(i => key(i.name))), eN = new Set(evs.map(e => key(e.name))), sN = new Set(withSpawn.map(i => key(i.name)));
@@ -1282,6 +1291,8 @@
         const np = (S.positions[e.name] || []).length;
         if (e.active && e.position === 'fixed' && !np) warns.push(`<b>${esc(e.name)}</b> no tiene posiciones: no va a aparecer (agrégalas en Eventos).`);
         else if (np && e.nominal > np) warns.push(`<b>${esc(e.name)}</b>: nominal ${esc(e.nominal)} pero ${np} posición(es); saldrán máximo ${np}.`);
+        if (!e.children.some(c => c.type)) warns.push(`<b>${esc(e.name)}</b> no tiene ningún modelo en <i>Children</i>: no va a salir nada. Agrégale el vehículo en 4. Eventos.`);
+        if (!/^(Vehicle|Static|Item|Loot|Animal|Infected|Ambient|Trajectory)/.test(e.name)) warns.push(`<b>${esc(e.name)}</b>: el nombre debería empezar con <b>Vehicle</b> (ej. Vehicle${esc(e.name)}). DayZ reconoce el tipo de evento por cómo empieza el nombre.`);
       }
       if ((Object.keys(posMap).length || spRemoved) && spBase != null) {
         const sp = patchSpawns(spBase, posMap);
@@ -1307,7 +1318,9 @@
       <div class="xgrid">
         <div>
           <h3>¿Qué subir?</h3>
+          ${gNames.length ? '<div class="muted small">Types y spawnable de:</div>' : ''}
           <div class="mlist" id="xpGroups">${gNames.map(g => `<label class="mcheck"><input type="checkbox" data-g="${esc(g)}" ${groups[g].some(i => i.isNew) ? 'checked' : ''}> <b>${esc(stemName(g))}</b> <span class="muted small">${groups[g].length} items</span></label>`).join('')}</div>
+          ${(S.events || []).length ? `<div class="muted small" style="margin-top:6px">Eventos (vehículos y sus posiciones):</div><div class="mlist" id="xpEvents">${S.events.map(e => `<label class="mcheck"><input type="checkbox" data-e="${esc(e.name)}" checked> 🚗 <b>${esc(e.name)}</b> <span class="muted small">${e.children.length} modelo(s)</span></label>`).join('')}</div>` : ''}
           <h3>Nombres de los archivos</h3>
           <label class="mlabel">Types<input id="xfTypes" spellcheck="false"></label>
           <label class="mlabel">Spawnable<input id="xfSpawn" spellcheck="false"></label>
@@ -1327,6 +1340,7 @@
       onOpen: body => {
         const F = { types: $('#xfTypes', body), spawn: $('#xfSpawn', body), events: $('#xfEvents', body) };
         const selG = () => $$('#xpGroups [data-g]:checked', body).map(i => i.dataset.g);
+        const selE = () => $$('#xpEvents [data-e]:checked', body).map(i => i.dataset.e);
         // nombres iniciales: los de la última exportación de ESTE trabajo; si no, según lo elegido
         const prev = (S.manifest && S.manifest.files) || [];
         const pick = (re) => prev.find(f => re.test(f));
@@ -1335,7 +1349,7 @@
         const fill = () => { const d = defaults(); for (const k in F) if (!F[k].dataset.touched) F[k].value = d[k] || ''; };
         const names = () => { const o = {}; for (const k in F) { const v = F[k].value.trim(); o[k] = /^[A-Za-z0-9_.\-]+\.xml$/i.test(v) ? v : ''; } return o; };
         const render = () => {
-          plan = compute(selG(), names());
+          plan = compute(selG(), names(), selE());
           $('#xpClean', body).innerHTML = plan.found.length ? `<h3>🧹 Restos para limpiar</h3><div class="mlist">${plan.found.map(f => `<label class="mcheck"><input type="checkbox" data-c="${esc(f.id)}" ${(f.defOff ? cleanOn.has(f.id) : !cleanOff.has(f.id)) ? 'checked' : ''}> <span class="small">${f.label}</span></label>`).join('')}</div>` : '<p class="muted small">🧹 No encontré restos viejos.</p>';
           $('#xpWarn', body).innerHTML = plan.warns.length ? `<div class="warns">⚠ ${plan.warns.join('<br>⚠ ')}</div>` : (plan.writes.length ? '<div class="notes">✔ Todo se ve bien.</div>' : '<div class="notes">✔ Tu misión ya tiene todo esto. No hay nada que guardar.</div>');
           $('#xpChanges', body).innerHTML = plan.cards.join('') || '<p class="muted">Nada que guardar.</p>';
