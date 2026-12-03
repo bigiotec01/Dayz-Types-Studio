@@ -265,9 +265,14 @@
         if (!vmSeen.has(dk)) {
           vmSeen.add(dk);
           const short = reason.replace(/\.?\s*Variable.*$/i, '').slice(0, 80) || 'error';
-          const title = `Error de script en ${mod}: ${short}`;
+          const vanilla = /^scripts$/i.test(mod); // "scripts/..." es el código base de DayZ, no un mod
+          const who = vanilla ? 'DayZ (juego base)' : mod;
+          const title = `Error de script en ${who}: ${short}`;
           const k = 'Errores de script|' + title + '|' + cls + fn;
-          if (!byKey[k]) byKey[k] = { sev: 'err', group: 'Errores de script', title, detail: `${reason}${cls ? ` — en ${cls}.${fn}` : ''}. Es un error del código del mod ${mod}, no de tus XML. Si se repite, actualiza el mod o avísale a su autor. Línea: ${stack.slice(0, 160)}`, count: 0, sample: l.trim() };
+          const why = vanilla
+            ? `Es un error del código del propio DayZ${cls ? ` (pasó con ${cls})` : ''}, no de un mod ni de tus XML. Casi siempre es inofensivo y lo arregla Bohemia en una actualización.`
+            : `Es un error del código del mod ${mod}, no de tus XML. Si se repite, actualiza el mod o avísale a su autor.`;
+          if (!byKey[k]) byKey[k] = { sev: vanilla ? 'warn' : 'err', group: 'Errores de script', title, detail: `${reason}${cls ? ` — en ${cls}.${fn}` : ''}. ${why} Línea: ${stack.slice(0, 160)}`, count: 0, sample: l.trim() };
           byKey[k].count++;
         }
         li += 2; continue;
