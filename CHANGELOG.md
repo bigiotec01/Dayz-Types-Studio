@@ -1,5 +1,22 @@
 # Cambios
 
+## 2.2.0 — que todo salga
+
+- **Detector "esto no va a salir"**: avisa en rojo cuando un item no tiene dónde salir, y lo arregla con un clic. Revisa:
+  - zona contaminada, parque o histórico **con tier** (en vanilla esas zonas nunca llevan tier; con tier queda en 0 lugares);
+  - zonas sin ningún edificio en tu mapa y categorías o tags que ningún edificio acepta (lee `mapgroupproto.xml`);
+  - costa en Tier4.
+  Sale en la pestaña Types (⛔ "no sale" en la lista), antes de exportar y en **Revisar misión** (para todos los types de mods del servidor).
+- **Diagnóstico de logs**:
+  - lee los items que el servidor **no logra poner** ("search overtime") y te deja arreglar su type;
+  - lee el conteo de lugares de **XMLEditor (GameLabs)** y avisa cuando un item tiene **0 lugares**;
+  - avisa de **armas rotas que pueden tumbar el servidor** (aviso de LBmaster) y ofrece ponerles nominal 0;
+  - ahora puedes abrir **varios logs a la vez** (RPT + script.log + LBmaster).
+- **Asistente "Agregar un arma nueva"**: das el PBO, eliges dónde sale, qué tan rara es, con qué cargador y qué accesorios (mira, supresor…), con su probabilidad. Arma el types y el cfgspawnabletypes y abre Exportar.
+- **Eventos de mi servidor**: prende o apaga cualquier evento (helis, trenes, animales, zombis…) y cambia **cuántos** quieres en el mapa. En vehículos ajusta solo el mínimo, el máximo y los modelos. Avisa si pides más de los que caben en las posiciones.
+- La misión que se baja del servidor ahora incluye `mapgroupproto.xml` (solo para leer; nunca se sube).
+- Los cambios se muestran solo con las líneas que cambian.
+
 ## 2.1.0 — más fácil
 
 - **Pantalla de inicio "¿Qué quieres hacer?"** con 3 botones: agregar un mod, poner un vehículo en el mapa y revisar el servidor.

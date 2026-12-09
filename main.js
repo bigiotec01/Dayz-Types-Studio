@@ -157,12 +157,19 @@ ipcMain.handle('srv-logs', wrap(async () => { const cfg = srvWithPass(); if (!cf
 ipcMain.handle('srv-log', wrap(async (e, name) => Object.assign({ ok: true, name }, await FTP.getLog(srvWithPass(), name))));
 ipcMain.handle('pick-log', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  const r = await dialog.showOpenDialog(win, { title: 'Elige un log del servidor (.RPT, .ADM o script.log)', properties: ['openFile'], filters: [{ name: 'Logs', extensions: ['rpt', 'RPT', 'adm', 'ADM', 'log', 'txt'] }] });
-  if (r.canceled || !r.filePaths[0]) return { ok: false };
-  const p = r.filePaths[0], size = fs.statSync(p).size, max = 24 * 1024 * 1024;
-  const fd = fs.openSync(p, 'r'); const len = Math.min(size, max); const b = Buffer.alloc(len);
-  fs.readSync(fd, b, 0, len, size - len); fs.closeSync(fd);
-  return { ok: true, name: path.basename(p), text: b.toString('utf8'), cut: size > max, size };
+  const r = await dialog.showOpenDialog(win, { title: 'Elige tus logs del servidor (.RPT, script.log, LBmaster… puedes elegir varios)', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Logs', extensions: ['rpt', 'RPT', 'adm', 'ADM', 'log', 'txt'] }] });
+  if (r.canceled || !r.filePaths.length) return { ok: false };
+  // máximo 24 MB en total, repartido entre los archivos (se lee la última parte de cada uno)
+  const paths = r.filePaths.slice(0, 8), per = Math.floor(24 * 1024 * 1024 / paths.length);
+  let text = '', cut = false, size = 0; const names = [];
+  for (const p of paths) {
+    const sz = fs.statSync(p).size, len = Math.min(sz, per), b = Buffer.alloc(len);
+    const fd = fs.openSync(p, 'r'); fs.readSync(fd, b, 0, len, sz - len); fs.closeSync(fd);
+    text += b.toString('utf8') + '\n'; size += sz;
+    if (sz > per) cut = true;
+    names.push(path.basename(p) + (sz > per ? ' (última parte)' : ''));
+  }
+  return { ok: true, name: names.join(' + '), text, cut: false, anyCut: cut, size };
 });
 
 // --- captura de coordenadas desde el portapapeles (iZurvive Ctrl+C) ---

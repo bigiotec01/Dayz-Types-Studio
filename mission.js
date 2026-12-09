@@ -20,6 +20,6 @@ function readMission(dir) {
       else if (!/^db\//i.test(rel)) { try { extraFiles[rel] = fs.readFileSync(p, 'utf8'); } catch (_) { } }
     }
   }
-  return { ok: true, dir, economycore, eventspawns: read('cfgeventspawns.xml'), limits: read('cfglimitsdefinition.xml'), limitsUser: read('cfglimitsdefinitionuser.xml'), spawnRoot: read('cfgspawnabletypes.xml'), presets: read('cfgrandompresets.xml'), dbList, dbFiles, extraFiles, missingRefs };
+  return { ok: true, dir, economycore, eventspawns: read('cfgeventspawns.xml'), limits: read('cfglimitsdefinition.xml'), limitsUser: read('cfglimitsdefinitionuser.xml'), spawnRoot: read('cfgspawnabletypes.xml'), presets: read('cfgrandompresets.xml'), proto: read('mapgroupproto.xml'), dbList, dbFiles, extraFiles, missingRefs };
 }
 module.exports = { readMission };

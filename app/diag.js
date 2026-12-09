@@ -212,12 +212,18 @@
         if (n && !typeKnown(n) && !(ctx.known && ctx.known(n))) add({ sev: 'info', group: 'Spawnable', title: `${n} está en ${rel} pero no tiene type`, detail: 'Si es un vehículo de evento está bien. Si es un item de loot, sin type no va a salir.' });
       }
     }
+    // items de mods que no van a salir (zona/tier/categoría imposibles)
+    const proto = protoSummary(mis.proto);
+    for (const s of missionSpawnIssues(files, order, { proto, map: mis.dir })) {
+      const worst = s.risks.some(r => r.sev === 'err') ? 'err' : 'warn';
+      add({ sev: worst, group: 'Items que no van a salir', name: s.name, title: `${s.name}: ${worst === 'err' ? 'no va a salir nunca' : 'puede que casi no salga'}`, detail: `En ${s.rel}. ${s.risks.map(r => r.msg).join(' ')}`, fix: typeSpawnFix(s.name, files, order, { proto, map: mis.dir }) });
+    }
     // resumen de lo que se revisó (para que se vea que de verdad leyó todo)
     const nTypes = Object.keys(seen).length, nEv = Object.keys(evDefs).length;
     const nPos = Object.values(spawns).reduce((a, x) => a + x.c, 0);
-    const stats = [`${Object.keys(files).length} archivos`, `${order.types.length} archivos de types (${nTypes} items)`, `${nEv} eventos`, `${nPos} posiciones`];
+    const stats = [`${Object.keys(files).length} archivos`, `${order.types.length} archivos de types (${nTypes} items)`, `${nEv} eventos`, `${nPos} posiciones`, proto ? `${proto.groups} edificios (mapgroupproto)` : 'sin mapgroupproto.xml'];
     if (!nTypes) add({ sev: 'err', group: 'Archivos que faltan', title: 'No encontré ningún type', detail: 'No pude leer ningún archivo de types (ni db/types.xml). La revisión no sirve así: revisa que la carpeta de la misión sea la correcta.' });
-    return { issues, files, order, stats };
+    return { issues, files, order, stats, proto };
   }
 
   // ---------- lectura de logs ----------
@@ -234,6 +240,8 @@
     { re: /No Shutdown message present/i, sev: 'info', group: 'Base de datos', title: () => 'El servidor no se apagó bien la última vez', detail: () => 'Se cerró sin guardar (crash o reinicio forzado). Puede perderse lo último que construyeron o guardaron los jugadores.' },
     { re: /SCRIPT\s+\(E\):\s*(?!Virtual Machine Exception)(.*)/i, sev: 'err', group: 'Errores de script', title: m => `Error de script: ${m[1].slice(0, 90)}`, detail: (m, l) => `Error en el código de un mod. ${l.trim().slice(0, 220)}` },
     { re: /NULL pointer to instance/i, sev: 'warn', group: 'Errores de script', title: () => 'NULL pointer en un script', detail: (m, l) => `Un mod intentó usar algo que no existe. ${l.trim().slice(0, 220)}` },
+    { re: /causing search overtime:\s*"([^"]+)"/i, sev: 'warn', exact: true, group: 'Items que no salen', title: m => `${m[1]}: el servidor no encuentra dónde ponerlo`, detail: m => `El servidor intenta poner ${m[1]} en el mapa y no encuentra ningún lugar que sirva (por su zona, tier o categoría), así que no sale, y gasta tiempo buscando una y otra vez. Lo más común: zona contaminada con tier (en vanilla esa zona nunca lleva tier), o una zona/tier que no existe junta en el mapa.`, name: 1, fixSpawn: true },
+    { re: /Broken Weapon Config found!\s*(\S+)\s+has ammo in the chamberableFrom/i, sev: 'err', exact: true, group: 'Armas peligrosas', title: m => `${m[1]}: puede tumbar el servidor`, detail: m => `LBmaster avisa que el config del arma ${m[1]} está roto (pide una bala que no existe). Si sale con cargador puesto, el servidor se cae. Hasta que el autor del mod lo arregle, lo seguro es que no salga como loot (nominal 0) y quitarle el cargador en cfgspawnabletypes.`, name: 1, fixZero: true },
     { re: /\[CE\].*(?:error|failed(?!:\s*0\b)|invalid|unknown)/i, sev: 'warn', group: 'Economía (CE)', title: (m, l) => l.replace(/^[\s\d:.!]+/, '').slice(0, 100), detail: (m, l) => l.trim() },
     { re: /([\w.-]+\.xml).*(?:parse|syntax|unexpected|malformed)|(?:parse|syntax) error.*?([\w.-]+\.xml)/i, sev: 'err', group: 'XML roto', title: m => `Error leyendo ${m[1] || m[2]}`, detail: (m, l) => l.trim() },
   ];
@@ -247,7 +255,7 @@
     const lines = String(text).split(/\r?\n/);
     const byKey = {}, stats = [], mentions = [];
     const watch = (ctx.watch || []).filter(w => w && w.length > 3).map(w => ({ w, re: new RegExp(`\\b${reEsc(w)}\\b`, 'i') }));
-    const vmSeen = new Set();
+    const vmSeen = new Set(), dist = {};
     for (let li = 0; li < lines.length; li++) {
       const l = lines[li];
       if (!l.trim()) continue;
@@ -278,12 +286,15 @@
         li += 2; continue;
       }
       if (/^\s*(Reason|Class|Function|Stack trace)\s*:/i.test(l)) continue;
+      // GameLabs XMLEditor: cuenta en cuántos lugares puede salir cada item
+      { const dm = l.match(/\[XMLEditor\]\[Dist\]\s*type=(\S+)\s+(.*?)'?\s*$/i);
+        if (dm) { const o = {}; for (const kv of dm[2].matchAll(/(\w+)=(\d+)/g)) o[kv[1]] = +kv[2]; dist[key(dm[1])] = { name: dm[1], o }; continue; } }
       for (const [re, f] of STATS) { const m = l.match(re); if (m) stats.push(f(m)); }
       for (const r of LOG_RULES) {
         const m = l.match(r.re); if (!m) continue;
         const title = r.title(m, l);
-        const k = r.group + '|' + title.replace(/\d+/g, '#');
-        if (!byKey[k]) byKey[k] = { sev: r.sev, group: r.group, title, detail: r.detail(m, l), count: 0, name: r.name ? m[r.name] : null, fixType: r.fixType, sample: l.trim() };
+        const k = r.group + '|' + (r.exact ? title : title.replace(/\d+/g, '#'));
+        if (!byKey[k]) byKey[k] = { sev: r.sev, group: r.group, title, detail: r.detail(m, l), count: 0, name: r.name ? m[r.name] : null, fixType: r.fixType, fixSpawn: r.fixSpawn, fixZero: r.fixZero, sample: l.trim() };
         byKey[k].count++;
         break;
       }
@@ -296,6 +307,18 @@
       issues = issues.filter(i => !cfgW.includes(i));
       const tot = cfgW.reduce((a, i) => a + i.count, 0);
       issues.push({ sev: 'info', group: 'Errores de mods', title: `${cfgW.length} clases mal configuradas en mods`, count: tot, detail: `El juego avisa que estas clases de mods no heredan de lo que espera: ${cfgW.sort((a, b) => b.count - a.count).map(i => i.title.split(':')[0]).join(', ')}. Es normal con muchos mods y casi nunca afecta. No es de tus XML.` });
+    }
+    // juntar lo que cuenta XMLEditor con los "search overtime"
+    const SPOT = ['b', 'bp', 'bc', 'eo', 'ec', 'iz', 'cl', 'cc', 'dp', 'cp'];
+    for (const { name, o } of Object.values(dist)) {
+      if (o.ign || o.nom0) continue;
+      const places = SPOT.reduce((a, k2) => a + (o[k2] || 0), 0);
+      const ot = issues.find(i => i.fixSpawn && i.name && key(i.name) === key(name));
+      if (places === 0) {
+        const msg = `XMLEditor (GameLabs) contó 0 lugares donde puede salir: ningún edificio ni punto del mapa acepta esa combinación de zona, tier y categoría.`;
+        if (ot) { ot.sev = 'err'; ot.title = `${name}: 0 lugares donde salir (no sale nunca)`; ot.detail = msg + ' ' + ot.detail; }
+        else issues.push({ sev: 'err', group: 'Items que no salen', title: `${name}: 0 lugares donde salir (no sale nunca)`, detail: msg + ' Revisa su zona (usage) y tier (value).', count: 1, name, fixSpawn: true });
+      } else if (ot) ot.detail += ` XMLEditor contó ${o.b || 0} edificio(s) y ${o.bp || 0} punto(s) posibles: hay lugares, pero el servidor no logra ocuparlos (puede ser el tamaño del item o que estén llenos).`;
     }
     for (const i of issues) if (ctx.mine && i.name && ctx.mine(i.name)) { i.mine = true; if (i.sev === 'info') i.sev = 'warn'; }
     const order = { err: 0, warn: 1, info: 2 };
@@ -310,5 +333,169 @@
     return { label: `Quitar de ${rels.join(', ')}`, def: false, run: T => rels.map(rel => { const r = removeTypeBlocks(T[rel], name, false); T[rel] = r.text; return { rel, del: r.del }; }) };
   }
 
-  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, xmlErr };
+  // ---------- ¿Va a salir este item? ----------
+  // mapgroupproto.xml dice qué zonas (usage) tienen edificios y qué categorías/tags acepta cada uno.
+  // Resumen pequeño: { usages: { military: { cats: ['weapons',…] | ['*'], tags: [...] } }, groups: n }
+  function protoSummary(text) {
+    if (!text || !/<group\b/i.test(text)) return null;
+    const U = {};
+    let groups = 0;
+    for (const g of String(text).matchAll(/<group\b[^>]*>([\s\S]*?)<\/group>/gi)) {
+      groups++;
+      const body = g[1];
+      const us = [...body.matchAll(/<usage\s+name\s*=\s*"([^"]+)"/gi)].map(m => key(m[1]));
+      if (!us.length) continue;
+      for (const c of body.matchAll(/<container\b[^>]*>([\s\S]*?)<\/container>/gi)) {
+        const cats = [...c[1].matchAll(/<category\s+name\s*=\s*"([^"]+)"/gi)].map(m => key(m[1]));
+        const tags = [...c[1].matchAll(/<tag\s+name\s*=\s*"([^"]+)"/gi)].map(m => key(m[1]));
+        for (const u of us) {
+          const o = U[u] = U[u] || { cats: new Set(), tags: new Set() };
+          (cats.length ? cats : ['*']).forEach(x => o.cats.add(x));
+          (tags.length ? tags : ['*']).forEach(x => o.tags.add(x));
+        }
+      }
+    }
+    const usages = {};
+    for (const [u, o] of Object.entries(U)) usages[u] = { cats: [...o.cats], tags: [...o.tags] };
+    return { usages, groups };
+  }
+  // zonas que no son edificios: las marca el mapa (zona tóxica, parque, castillos). En vanilla NUNCA llevan tier.
+  const AREA_USAGES = ['contaminatedarea', 'lunapark', 'historical'];
+  const BUILDING_USAGES = ['military', 'police', 'medic', 'firefighter', 'industrial', 'farm', 'coast', 'town', 'village', 'hunting', 'office', 'school', 'prison', 'seasonalevent'];
+  const ES = { military: 'Militar', police: 'Policía', medic: 'Médico', firefighter: 'Bomberos', industrial: 'Industrial', farm: 'Granja', coast: 'Costa', town: 'Ciudad', village: 'Pueblo', hunting: 'Caza', office: 'Oficina', school: 'Escuela', prison: 'Prisión', lunapark: 'Parque', seasonalevent: 'Evento temporada', contaminatedarea: 'Zona contaminada', historical: 'Histórico' };
+  const esU = u => ES[key(u)] || u;
+  // t = { name, nominal, category, usage:[], value:[], tag:[] }  →  [{ sev, msg, fixes:[{id, label}] }]
+  function spawnRisk(t, ctx = {}) {
+    const out = [];
+    if (!t || !(+t.nominal > 0)) return out;
+    const usage = (t.usage || []).filter(Boolean), value = (t.value || []).filter(Boolean), tag = (t.tag || []).map(key);
+    const uk = usage.map(key);
+    const proto = ctx.proto && ctx.proto.usages ? ctx.proto.usages : null;
+    const isArea = u => AREA_USAGES.includes(u) && !(proto && proto[u]);
+    const areaOnly = uk.length && uk.every(isArea);
+    const FIX_NOVALUE = { id: 'novalue', label: 'Quitarle los tiers (como en vanilla)' };
+    const FIX_MIL = { id: 'addmil', label: 'Agregarle Militar (Tier3 y Tier4)' };
+    if (areaOnly && value.length) {
+      out.push({ sev: 'err', msg: `Sale solo en ${usage.map(esU).join(' / ')} pero también le pusiste tier (${value.join(', ')}). Esas zonas las marca el mapa y en vanilla nunca llevan tier: con tier casi siempre queda en 0 lugares y no sale nunca.`, fixes: [FIX_NOVALUE, FIX_MIL] });
+    } else if (uk.length && uk.some(isArea) && value.length) {
+      out.push({ sev: 'info', msg: `${usage.filter(u => isArea(key(u))).map(esU).join(' / ')} con tier: en esa zona casi no va a salir, solo en las demás.`, fixes: [] });
+    }
+    if (uk.includes('contaminatedarea') && areaOnly && !value.length && +t.nominal > 3) out.push({ sev: 'info', msg: 'La zona contaminada tiene pocos lugares de loot: con nominal alto no todos van a salir.', fixes: [] });
+    const map = key(ctx.map || '');
+    if ((!map || map.includes('chernarus')) && uk.length === 1 && uk[0] === 'coast' && value.length && value.every(v => key(v) === 'tier4')) {
+      out.push({ sev: 'err', msg: 'En Chernarus no hay costa en Tier4 (Tier4 es el noroeste, tierra adentro). Así no sale nunca.', fixes: [FIX_NOVALUE] });
+    }
+    if (proto) {
+      const bu = uk.filter(u => !isArea(u));
+      const unknownU = bu.filter(u => !proto[u]);
+      if (unknownU.length) out.push({ sev: unknownU.length === uk.length ? 'err' : 'warn', msg: `Ningún edificio de tu mapa tiene la zona ${unknownU.map(u => `"${esU(u)}"`).join(', ')}. ${unknownU.length === uk.length ? 'Así no sale en ningún lado.' : 'Ahí no va a salir.'}`, fixes: unknownU.length === uk.length ? [FIX_MIL] : [] });
+      const known = bu.filter(u => proto[u]);
+      const cat = key(t.category || '');
+      if (known.length && cat) {
+        const okCat = known.filter(u => proto[u].cats.includes('*') || proto[u].cats.includes(cat));
+        if (!okCat.length) out.push({ sev: 'err', msg: `Ningún edificio de ${known.map(esU).join(' / ')} acepta la categoría "${t.category}". Así no sale nunca.`, fixes: [FIX_MIL] });
+        else if (tag.length) {
+          const okTag = okCat.filter(u => proto[u].tags.includes('*') || tag.some(x => proto[u].tags.includes(x)));
+          if (!okTag.length) out.push({ sev: 'err', msg: `Los edificios de ${okCat.map(esU).join(' / ')} no tienen lugares con el tag ${tag.join('/')}. Quita el tag o cambia la zona.`, fixes: [] });
+        }
+      }
+    }
+    return out;
+  }
+  // aplica un arreglo de spawnRisk a un objeto type de la app
+  function applyRiskFix(t, id) {
+    if (id === 'novalue') t.value = [];
+    if (id === 'addmil') {
+      if (!t.usage.includes('Military')) t.usage.push('Military');
+      if (t.value.length) for (const v of ['Tier3', 'Tier4']) if (!t.value.includes(v)) t.value.push(v);
+      if (!t.category) t.category = 'weapons';
+    }
+    if (id === 'nominal0') { t.nominal = 0; t.min = 0; }
+  }
+  // lee un <type> del XML como objeto simple
+  function typeFromBlock(block) {
+    const g = tg => { const m = block.match(new RegExp(`<${tg}>\\s*([^<]*)</${tg}>`, 'i')); return m ? m[1].trim() : ''; };
+    const attrs = tg => [...block.matchAll(new RegExp(`<${tg}\\s+name\\s*=\\s*"([^"]+)"`, 'gi'))].map(m => m[1]);
+    return { name: (block.match(/<type\s+name\s*=\s*"([^"]+)"/i) || [])[1], nominal: +g('nominal') || 0, min: +g('min') || 0, category: attrs('category')[0] || '', usage: attrs('usage'), value: attrs('value'), tag: attrs('tag') };
+  }
+  // líneas que se quitan / agregan entre dos textos cortos (LCS)
+  function lineDiff(a, b) {
+    const A = a.split('\n'), B = b.split('\n'), n = A.length, m = B.length;
+    const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const del = [], add = [];
+    let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && A[i] === B[j]) { i++; j++; }
+      else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) add.push(B[j++]);
+      else del.push(A[i++]);
+    }
+    return { del: del.length ? del.join('\n') + '\n' : '', add: add.length ? add.join('\n') + '\n' : '' };
+  }
+  // arreglo de texto para un type del servidor: el último archivo que lo define es el que cuenta
+  function typeSpawnFix(name, files, order, ctx = {}) {
+    const rels = order.types.filter(r => files[r] && new RegExp(`<type\\s+name\\s*=\\s*"${reEsc(name)}"`, 'i').test(files[r]));
+    if (!rels.length) return null;
+    const rel = rels[rels.length - 1];
+    const re = new RegExp(`<type\\s+name\\s*=\\s*"${reEsc(name)}"\\s*>[\\s\\S]*?</type>`, 'i');
+    const m = files[rel].match(re); if (!m) return null;
+    const t = typeFromBlock(m[0]);
+    const risks = spawnRisk(t, ctx);
+    const ids = [...new Set(risks.flatMap(r => r.fixes.map(f => f.id)))];
+    const opts = [];
+    if (ids.includes('novalue') || (t.value.length && t.usage.some(u => AREA_USAGES.includes(key(u))))) opts.push({ v: 'novalue', t: 'Quitarle los tiers (sigue saliendo en las mismas zonas)' });
+    opts.push({ v: 'addmil', t: 'Agregarle zona Militar' + (t.value.length ? ' y Tier3/Tier4' : '') });
+    opts.push({ v: 'nominal0', t: 'Que no salga (nominal 0)' });
+    return {
+      label: `Arreglar en ${rel}`, options: opts, pick: opts[0].v, def: false, rel, type: t,
+      run: (T, opt) => {
+        const cur = T[rel].match(re); if (!cur) return [];
+        const blk = cur[0], ind = ((blk.match(/\n([ \t]*)</) || [])[1]) || '\t\t';
+        let nb = blk;
+        if (opt === 'novalue') nb = blk.replace(/[ \t]*<value\s+name\s*=\s*"[^"]*"\s*\/>[ \t]*\r?\n?/gi, '');
+        if (opt === 'nominal0') nb = blk.replace(/<nominal>\s*\d+\s*<\/nominal>/i, '<nominal>0</nominal>').replace(/<min>\s*\d+\s*<\/min>/i, '<min>0</min>');
+        if (opt === 'addmil') {
+          if (!/<usage\s+name\s*=\s*"Military"/i.test(nb)) {
+            const last = [...nb.matchAll(/[ \t]*<(?:usage|category)\s[^>]*\/>[ \t]*\r?\n/gi)].pop();
+            const line = `${ind}<usage name="Military"/>\n`;
+            nb = last ? nb.slice(0, last.index + last[0].length) + line + nb.slice(last.index + last[0].length) : nb.replace(/([ \t]*)<\/type>/i, `${line}$1</type>`);
+          }
+          if (/<value\s/i.test(nb)) for (const v of ['Tier3', 'Tier4']) if (!new RegExp(`<value\\s+name\\s*=\\s*"${v}"`, 'i').test(nb)) {
+            const last = [...nb.matchAll(/[ \t]*<value\s[^>]*\/>[ \t]*\r?\n/gi)].pop();
+            nb = nb.slice(0, last.index + last[0].length) + `${ind}<value name="${v}"/>\n` + nb.slice(last.index + last[0].length);
+          }
+        }
+        if (nb === blk) return [];
+        T[rel] = T[rel].replace(blk, nb);
+        const d = lineDiff(blk, nb);
+        return [{ rel, head: `── ${name}`, del: d.del, add: d.add }];
+      }
+    };
+  }
+  // para "armas rotas": que no salgan como loot
+  function typeNominalZeroFix(name, files, order) {
+    const f = typeSpawnFix(name, files, order);
+    if (!f) return null;
+    return { label: `Ponerle nominal 0 en ${f.rel}`, def: true, run: T => f.run(T, 'nominal0') };
+  }
+
+  // revisa todos los types de mods (no el types.xml vanilla) con spawnRisk
+  function missionSpawnIssues(files, order, ctx) {
+    const out = [];
+    const last = {}; // el último archivo que define cada type es el que vale
+    for (const rel of order.types) {
+      if (!files[rel]) continue;
+      for (const m of files[rel].matchAll(/<type\s+name\s*=\s*"([^"]+)"\s*>[\s\S]*?<\/type>/gi)) last[key(m[1])] = { rel, block: m[0] };
+    }
+    for (const { rel, block } of Object.values(last)) {
+      if (key(rel) === 'db/types.xml') continue;
+      const t = typeFromBlock(block);
+      const rs = spawnRisk(t, ctx).filter(r => r.sev !== 'info');
+      if (!rs.length) continue;
+      out.push({ name: t.name, rel, risks: rs });
+    }
+    return out;
+  }
+
+  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, AREA_USAGES, BUILDING_USAGES };
 })();

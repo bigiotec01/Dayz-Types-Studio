@@ -8,7 +8,7 @@ const SftpClient = require('ssh2-sftp-client');
 
 const sha1 = b => crypto.createHash('sha1').update(b).digest('hex');
 const rjoin = (...a) => path.posix.join(...a.map(s => String(s || '').replace(/\\/g, '/')));
-const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml'];
+const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml', 'mapgroupproto.xml'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const transient = e => /ECONNRESET|EPIPE|ETIMEDOUT|timeout|socket hang up|data socket|closed|ECONNABORTED|\b42[156]\b/i.test(String((e && e.code) || '') + ' ' + String(e && e.message || e));
 

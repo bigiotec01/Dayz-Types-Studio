@@ -322,6 +322,7 @@
         <span class="nm" title="${esc(it.displayName)}">${esc(it.name)}</span>
         ${it.isNew ? '<span class="badge new">nuevo</span>' : ''}
         ${w ? `<span class="badge warn">⚠ ${w}</span>` : ''}
+        ${it.type && itemRisks(it.type).some(r => r.sev === 'err') ? '<span class="badge bad" title="Así no va a salir">⛔ no sale</span>' : ''}
         <span class="badge">${esc(D.KIND_ES[it.kind] || it.kind)}</span></div>`;
     }).join('') + (list.length > max ? `<div class="li muted">… ${list.length - max} más (usa el buscador)</div>` : '') +
       (!list.length ? '<div class="li muted">No hay items. Importa un PBO o agrega classnames.</div>' : '');
@@ -332,6 +333,22 @@
     if (e.target.type === 'checkbox') { e.target.checked ? checked.add(li.dataset.k) : checked.delete(li.dataset.k); $('#selCount').textContent = checked.size ? `${checked.size} seleccionados` : ''; return; }
     selType = li.dataset.k; renderTypeList(); renderTypeEditor();
   };
+
+  // ---------- 2.2: ¿va a salir? ----------
+  const PROTO_KEY = 'dzts-proto';
+  function noteMission(mis) {
+    if (!mis || !mis.proto) return;
+    const p = DIAG.protoSummary(mis.proto);
+    if (p) try { localStorage.setItem(PROTO_KEY, JSON.stringify(p)); } catch (_) { }
+  }
+  function getProto() { try { return JSON.parse(localStorage.getItem(PROTO_KEY)) || null; } catch (_) { return null; } }
+  function itemRisks(t) { return DIAG.spawnRisk(t, { proto: getProto(), map: S.map }); }
+  function riskHtml(t, name) {
+    const rs = itemRisks(t);
+    if (!rs.length) return '';
+    const bad = rs.some(r => r.sev === 'err');
+    return `<div class="${bad ? 'risk' : 'notes'}">${bad ? '⛔ <b>Así no va a salir.</b> ' : ''}${rs.map(r => `${r.sev === 'info' ? 'ℹ️' : r.sev === 'warn' ? '⚠️' : ''} ${esc(r.msg)}${r.fixes.length ? `<div class="rfix">${r.fixes.map(f => `<button data-rfix="${f.id}" data-name="${esc(name || '')}">🛠 ${esc(f.label)}</button>`).join(' ')}</div>` : ''}`).join('<br>')}</div>`;
+  }
 
   function renderTypeEditor() {
     const el = $('#typeEditor');
@@ -352,6 +369,7 @@
       ${it.source ? `<div class="muted small">origen: ${esc(it.source)}</div>` : ''}
       ${it.notes && it.notes.length ? `<div class="notes">💡 ${it.notes.map(esc).join('<br>💡 ')}</div>` : ''}
       ${warns.length ? `<div class="warns">⚠ ${warns.map(esc).join('<br>⚠ ')}</div>` : ''}
+      <div id="eRisk"></div>
       <h3>Cantidad y tiempo</h3>
       <div class="fields">
         <label>Nominal (máximo en mapa)<input type="number" step="any" data-f="nominal" value="${esc(t.nominal)}" min="0"></label>
@@ -388,7 +406,10 @@
       <h3>Vista XML</h3>
       <pre class="preview" id="eXml">${esc(X.typeXml(it.name, t))}</pre>`;
 
-    const refresh = () => { it.edited = true; $('#eXml').textContent = X.typeXml(it.name, t); $('#ltl').textContent = lifetimeLabel(t.lifetime); save(); };
+    const drawRisk = () => { $('#eRisk').innerHTML = riskHtml(t, it.name); };
+    const refresh = () => { it.edited = true; $('#eXml').textContent = X.typeXml(it.name, t); $('#ltl').textContent = lifetimeLabel(t.lifetime); drawRisk(); save(); };
+    drawRisk();
+    $('#eRisk').onclick = e => { const b = e.target.closest('[data-rfix]'); if (!b) return; DIAG.applyRiskFix(t, b.dataset.rfix); it.edited = true; save(); renderTypeEditor(); debounceList(); toast('Arreglado'); };
     $$('[data-f]', el).forEach(inp => inp.onchange = inp.oninput = () => {
       t[inp.dataset.f] = inp.dataset.f === 'category' ? inp.value : +inp.value;
       refresh();
@@ -883,7 +904,9 @@
   }
 
   // ---------- Modal (reemplaza prompt(), que no existe en la app de escritorio) ----------
+  let modalGen = 0;
   function modal(title, html, opts = {}) {
+    const gen = ++modalGen;
     return new Promise(resolve => {
       const m = $('#modal');
       $('#mTitle').textContent = title;
@@ -896,7 +919,7 @@
       if (opts.onOpen) opts.onOpen(body);
       const first = $('input:not([type=checkbox]):not([type=radio]),textarea', body);
       if (first) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 30);
-      const close = v => { m.hidden = true; document.removeEventListener('keydown', onKey); setTimeout(() => { body.onchange = null; body.oninput = null; }, 0); resolve(v); };
+      const close = v => { m.hidden = true; document.removeEventListener('keydown', onKey); setTimeout(() => { if (modalGen === gen) { body.onchange = null; body.oninput = null; body.onclick = null; } }, 0); resolve(v); }; // si ya se abrió otro modal, no se borran sus manejadores
       const ok = () => {
         if (opts.validate) { const err = opts.validate(body); if (err) { $('#mErr').textContent = err; return; } }
         close(body);
@@ -1226,6 +1249,7 @@
       have.spawn = idx(lo.spawnabletypes, 'cfgspawnabletypes.xml', 'type');
     }
     let incDup = false;
+    const xProto = DIAG.protoSummary(mis.proto) || getProto();
     function compute(selG, fn, selE) {
       const chosen = selG.flatMap(g => groups[g]);
       const mineF = new Set([fn.types, fn.spawn, ...((S.manifest && S.manifest.files) || [])].filter(Boolean).map(f => 'db/' + key(f)));
@@ -1335,7 +1359,9 @@
       if (withSpawn.length) parts.push(`${withSpawn.length} spawnable`);
       if (evs.length) parts.push(`${evs.length} evento(s) con ${nPos} posición(es)`);
       const summary = writes.length ? `📝 <b>Vas a agregar:</b> ${parts.join(', ') || 'cambios en la configuración'}. <b>Se quita:</b> ${removedL.length ? removedL.map(esc).join(', ') : 'nada'}.` : '';
-      return { writes, cards, warns, found, blocking, evs, dupFiles, summary, skipped: [...skipped], use: { types: withType.length > 0, spawn: withSpawn.length > 0, events: evs.length > 0 } };
+      // items que así no van a salir
+      const risky = withType.map(i => ({ i, rs: DIAG.spawnRisk(i.type, { proto: xProto, map: S.map }).filter(r => r.sev === 'err') })).filter(x => x.rs.length);
+      return { risky, writes, cards, warns, found, blocking, evs, dupFiles, summary, skipped: [...skipped], use: { types: withType.length > 0, spawn: withSpawn.length > 0, events: evs.length > 0 } };
     }
 
     const b = await modal('🚀 Exportar a mi servidor', `
@@ -1380,8 +1406,14 @@
           const anyF = Object.values(plan.use).some(Boolean);
           $$('.xfnames', body).forEach(x => { x.style.display = anyF ? '' : 'none'; });
           const sk = plan.skipped.length ? `<div class="notes">ℹ️ <b>Ya los tienes en tu servidor</b>${incDup ? ' (los vas a subir igual)' : ', no los subo de nuevo'}: ${plan.skipped.slice(0, 8).map(([n, f]) => `${esc(n)} <span class="muted small">(${esc(f)})</span>`).join(', ')}${plan.skipped.length > 8 ? '…' : ''}<label class="mcheck" style="margin-top:4px"><input type="checkbox" id="xpIncDup" ${incDup ? 'checked' : ''}> Subirlos igual (quedarían repetidos)</label></div>` : '';
-          $('#xpWarn', body).innerHTML = (plan.summary ? `<div class="xsum">${plan.summary}</div>` : '') + sk + (plan.warns.length ? `<div class="warns">⚠ ${plan.warns.join('<br>⚠ ')}</div>` : (plan.writes.length ? '<div class="notes">✔ Todo se ve bien.</div>' : '<div class="notes">✔ Tu misión ya tiene todo esto. No hay nada que guardar.</div>'));
+          const rk = plan.risky.length ? `<div class="risk">⛔ <b>${plan.risky.length === 1 ? 'Este item no va a salir' : `Estos ${plan.risky.length} items no van a salir`} así:</b><ul>${plan.risky.map(x => `<li><b>${esc(x.i.name)}</b>: ${esc(x.rs[0].msg)}${x.rs[0].fixes[0] ? ` <span class="muted small">→ ${esc(x.rs[0].fixes[0].label)}</span>` : ''}</li>`).join('')}</ul>${plan.risky.some(x => x.rs[0].fixes.length) ? '<button id="xpRiskFix">🛠 Arreglarlos como se recomienda</button> <span class="muted small">Puedes subir igual si quieres.</span>' : ''}</div>` : '';
+          $('#xpWarn', body).innerHTML = (plan.summary ? `<div class="xsum">${plan.summary}</div>` : '') + rk + sk + (plan.warns.length ? `<div class="warns">⚠ ${plan.warns.join('<br>⚠ ')}</div>` : (plan.writes.length ? '<div class="notes">✔ Todo se ve bien.</div>' : '<div class="notes">✔ Tu misión ya tiene todo esto. No hay nada que guardar.</div>'));
           $('#xpChanges', body).innerHTML = plan.cards.join('') || '<p class="muted">Nada que guardar.</p>';
+        };
+        body.onclick = e => {
+          if (e.target.id !== 'xpRiskFix') return;
+          for (const x of plan.risky) { const f = x.rs[0].fixes[0]; if (f) { DIAG.applyRiskFix(x.i.type, f.id); x.i.edited = true; } }
+          save(); toast('Arreglado'); render();
         };
         for (const k in F) F[k].oninput = () => { F[k].dataset.touched = 1; F[k].classList.toggle('bad', !!F[k].value.trim() && !/^[A-Za-z0-9_.\-]+\.xml$/i.test(F[k].value.trim())); render(); };
         body.onchange = e => {
@@ -1539,11 +1571,13 @@
       const r = await withBusy('Bajando tu misión del servidor…', () => window.dzapi.srvPull());
       if (!r.ok) { await info('No pude bajar la misión', `<p>${esc(r.error)}</p><p class="muted small">Revisa los datos en la pestaña 7. Servidor.</p>`); return null; }
       toast(`Bajé ${r.pulled} archivos del servidor`);
+      noteMission(r);
       return r;
     }
     toast('Elige tu carpeta dayzOffline.chernarusplus');
     const r = await window.dzapi.pickMission();
     if (!r || !r.ok) { if (r && r.error) await info('Esa carpeta no sirve', `<p>${esc(r.error)}</p>`); return null; }
+    noteMission(r);
     return r;
   }
   // después de guardar en la copia local: subir al servidor
@@ -1596,24 +1630,31 @@
       for (const c of i.fix.run(T, opt) || []) changes.push(Object.assign({ why: i.title }, c));
     }
     if (!changes.length) return info('Nada marcado', '<p>Marca al menos un arreglo 🛠.</p>');
+    const ok = await reviewAndSave(mis, DG.res.files, T, changes, '🛠 Revisa los arreglos');
+    if (!ok) return;
+    DG.mis = null;
+    $('#diagOut').innerHTML = '<div class="notes">✔ Arreglos guardados. Vuelve a revisar para confirmar.</div>';
+  }
+  // enseña los cambios (rojo/verde), guarda con .bak y, si vino del servidor, ofrece subir
+  async function reviewAndSave(mis, orig, T, changes, title) {
     const writes = [];
-    for (const [rel, t] of Object.entries(T)) if (t !== DG.res.files[rel]) writes.push({ rel, content: t });
+    for (const [rel, t] of Object.entries(T)) if (t !== orig[rel]) writes.push({ rel, content: t });
     for (const c of changes) if (c.remove && !writes.find(w => w.rel === c.rel)) writes.push({ rel: c.rel, remove: true });
+    if (!writes.length) { await info('Sin cambios', '<p>No hay nada que guardar.</p>'); return false; }
     const bad = writes.filter(w => !w.remove && DIAG.xmlErr(w.content));
     const byRel = {};
     for (const c of changes) (byRel[c.rel] = byRel[c.rel] || []).push(c);
     const html = `${bad.length ? `<div class="merr">⛔ ${bad.map(w => esc(w.rel)).join(', ')} quedaría con XML inválido. No se puede guardar.</div>` : ''}
       ${Object.entries(byRel).map(([rel, cs]) => `<details class="chg" open><summary>📄 <b>${esc(rel)}</b> ${cs.some(c => c.remove) ? '<span class="tag-rep">se quita (.bak)</span>' : '<span class="tag-mod">se modifica</span>'}</summary>
-        <pre class="diff">${cs.filter(c => !c.remove).map(c => `${c.del ? `<span class="del">${esc(c.del)}</span>` : ''}${c.add ? `<span class="add">${esc(c.add)}</span>` : ''}`).join('')}</pre></details>`).join('')}
+        <pre class="diff">${cs.filter(c => !c.remove).map(c => `${c.head ? `<span class="muted">${esc(c.head)}</span>\n` : ''}${c.del ? `<span class="del">${esc(c.del)}</span>` : ''}${c.add ? `<span class="add">${esc(c.add)}</span>` : ''}`).join('')}</pre></details>`).join('')}
       <p class="muted small">Se guarda copia .bak de cada archivo antes de cambiarlo.</p><div id="mErr" class="merr"></div>`;
-    const b = await modal('🛠 Revisa los arreglos', html, { wide: true, okText: '💾 Guardar', validate: () => bad.length ? 'Hay un archivo inválido.' : null });
-    if (!b) return;
+    const b = await modal(title, html, { wide: true, okText: '💾 Guardar', validate: () => bad.length ? 'Hay un archivo inválido.' : null });
+    if (!b) return false;
     const r = await window.dzapi.applyMission(mis.dir, writes);
-    if (!r.ok) return info('Error al guardar', `<p>${esc(r.error)}</p>`);
-    DG.mis = null;
+    if (!r.ok) { await info('Error al guardar', `<p>${esc(r.error)}</p>`); return false; }
     if (mis.fromServer) await pushToServer(mis, writes.filter(w => !w.remove).map(w => w.rel), writes.filter(w => w.remove).map(w => w.rel));
-    else await info('✔ Guardado', `<p>Arreglé ${writes.length} archivo(s) en <code>${esc(mis.dir)}</code>:</p><ul>${writes.map(w => `<li><code>${esc(w.rel)}</code>${w.remove ? ' (renombrado a .bak)' : ''}</li>`).join('')}</ul><p>Súbelos a tu servidor y reinicia el servidor.</p>`);
-    $('#diagOut').innerHTML = '<div class="notes">✔ Arreglos guardados. Vuelve a revisar para confirmar.</div>';
+    else await info('✔ Guardado', `<p>Guardé ${writes.length} archivo(s) en <code>${esc(mis.dir)}</code>:</p><ul>${writes.map(w => `<li><code>${esc(w.rel)}</code>${w.remove ? ' (renombrado a .bak)' : ''}</li>`).join('')}</ul><p>Súbelos a tu servidor y reinicia el servidor.</p>`);
+    return true;
   }
   async function runMissionDiag(fromSrv) {
     if (!hasSrvApi()) return info('Diagnóstico', '<p>Esto funciona en la app de escritorio.</p>');
@@ -1627,7 +1668,7 @@
       mis = await window.dzapi.pickMission();
       if (!mis || !mis.ok) { if (mis && mis.error) info('Esa carpeta no sirve', `<p>${esc(mis.error)}</p>`); return; }
     }
-    DG.mis = mis;
+    DG.mis = mis; noteMission(mis);
     DG.res = DIAG.analyzeMission(mis, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) });
     const mine = myNames();
     for (const i of DG.res.issues) if ([...mine].some(n => key(i.title).includes(n))) i.mine = true;
@@ -1642,10 +1683,10 @@
       const L = await withBusy('Buscando tus logs…', () => window.dzapi.srvLogs());
       if (!L.ok) return info('No pude leer los logs', `<p>${esc(L.error)}</p>`);
       const pick = re => L.files.filter(f => re.test(f.name));
-      const rpts = pick(/\.rpt$/i), scripts = pick(/^script.*\.log$/i), crashes = pick(/^crash.*\.log$/i);
+      const rpts = pick(/\.rpt$/i), scripts = pick(/^script.*\.log$/i), crashes = pick(/^crash.*\.log$/i), lbm = pick(/^LBmaster.*\.log$/i);
       if (!rpts.length && !scripts.length) return info('Sin logs', `<p>No hay archivos .RPT ni script.log en <code>${esc(srv.logsPath)}</code>.</p>`);
       // el último arranque: el .RPT, el script.log y el crash.log más nuevos
-      const want = [rpts[0], scripts[0], crashes[0]].filter(Boolean);
+      const want = [rpts[0], scripts[0], crashes[0], lbm[0]].filter(Boolean);
       let text = '', names = [], fails = [];
       for (const f of want) {
         const g = await withBusy(`Bajando ${f.name}…`, () => window.dzapi.srvLog(f.name));
@@ -1655,7 +1696,7 @@
       if (!names.length) return info('No pude leer los logs', `<p>No se pudo bajar ningún log, así que no puedo decirte si hay errores:</p><ul>${fails.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`);
       if (fails.length) toast('No pude leer: ' + fails.map(x => x.split(':')[0]).join(', '));
       lg = { text, name: names.join(' + ') };
-      if (srvReady() && !DG.mis) { const m = await withBusy('Bajando la misión para poder arreglar…', () => window.dzapi.srvPull()); if (m.ok) { DG.mis = m; DG.res = DIAG.analyzeMission(m); } }
+      if (srvReady() && !DG.mis) { const m = await withBusy('Bajando la misión para poder arreglar…', () => window.dzapi.srvPull()); if (m.ok) { DG.mis = m; noteMission(m); DG.res = DIAG.analyzeMission(m); } }
     } else {
       lg = await window.dzapi.pickLog();
       if (!lg || !lg.ok) return;
@@ -1666,14 +1707,17 @@
     const watch = [...Object.values(S.items).map(i => i.name), ...(S.events || []).map(e => e.name)];
     const res = DIAG.analyzeLog(lg.text, { watch, mine: n => mine.has(key(n)) });
     if (DG.res) for (const i of res.issues) {
-      if (!i.fixType || !i.name) continue;
+      if (!i.name) continue;
+      if (i.fixSpawn) { i.fix = DIAG.typeSpawnFix(i.name, DG.res.files, DG.res.order, { proto: DG.res.proto, map: DG.mis && DG.mis.dir }); if (i.fix) i.fix.def = true; continue; }
+      if (i.fixZero) { i.fix = DIAG.typeNominalZeroFix(i.name, DG.res.files, DG.res.order); continue; }
+      if (!i.fixType) continue;
       const f = DIAG.typeRemovalFix(i.name, DG.res.files, DG.res.order);
       if (f) { i.fix = f; if (DIAG.loadOrder(DG.res.files['cfgeconomycore.xml']).types.filter(r => f.label.includes(r)).every(r => r === 'db/types.xml') && !i.mine) { i.sev = 'info'; i.detail += ' Está solo en el types.xml vanilla: no hace daño.'; } }
     }
     res.issues.forEach((i, n) => i.id = 'l' + n);
     const extra = `${res.stats.length ? `<div class="notes">📊 ${res.stats.map(esc).join(' · ')}</div>` : ''}
       ${res.mentions.length ? `<details class="chg" open><summary>🔎 <b>Lo que dice el log de tu trabajo (${esc(S.jobName)})</b> <span class="muted small">${res.mentions.length} línea(s)</span></summary><div class="mentions">${res.mentions.map(m => esc(m.l)).join('\n')}</div></details>` : (watch.length ? `<div class="notes">🔎 El log no menciona nada de tu trabajo <b>${esc(S.jobName)}</b>.</div>` : '')}
-      ${!DG.res && res.issues.some(i => i.fixType) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
+      ${!DG.res && res.issues.some(i => i.fixType || i.fixSpawn || i.fixZero) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
     renderDiag(`Log: ${lg.name}`, res.issues, extra);
   }
   $('#dMisSrv').onclick = () => runMissionDiag(true);
@@ -1698,6 +1742,8 @@
   $('#hMod').onclick = () => showTab('import');
   $('#hVeh').onclick = () => placeVehicle();
   $('#hSrv').onclick = () => showTab('server');
+  $('#hGun').onclick = () => addWeapon();
+  $('#hEv').onclick = () => openServerEvents();
   $('#hExport').onclick = () => { showTab('export'); exportWizard(); };
 
   // Asistente "Poner un vehículo en el mapa": usa la lista de tu servidor y pregunta si ya tienes el type
@@ -1803,6 +1849,300 @@
       ${created.length ? `<li>Type nuevo: ${created.map(esc).join(', ')}.</li>` : ''}</ul>
       <p><b>Ahora:</b> agrega ${nom === 1 ? 'la posición' : `al menos ${nom} posiciones`} con <b>🗺️ Agregar con iZurvive</b> (o pega las coordenadas). Elige un lugar plano y despejado.</p>
       <p>Cuando termines, toca <b>🚀 Exportar</b>.</p>`);
+  }
+
+  // ---------- 2.2: Eventos de mi servidor (activar/apagar, cuántos) ----------
+  const EV_GROUPS = [
+    ['veh', '🚗 Vehículos', n => /^Vehicle/i.test(n)],
+    ['static', '💥 Choques y lugares', n => /^Static/i.test(n)],
+    ['animal', '🦌 Animales', n => /^(Animal|Ambient)/i.test(n)],
+    ['zombie', '🧟 Zombis', n => /^Infected/i.test(n)],
+    ['gather', '🌲 Recolección', n => /^(Trajectory|Item)/i.test(n)],
+    ['other', '📦 Otros', () => true],
+  ];
+  const evGroup = n => EV_GROUPS.find(g => g[2](n))[0];
+  const evNice = n => n.replace(/^(Vehicle|Static|Animal|Ambient|Infected|Trajectory|Item)/i, '') || n;
+  function readEvents(files, order) {
+    const evs = {};
+    for (const rel of order.events) {
+      const t = files[rel]; if (!t) continue;
+      const body = t.replace(/<!--[\s\S]*?-->/g, m => ' '.repeat(m.length)); // ignorar los comentados sin mover posiciones
+      for (const m of body.matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>[\s\S]*?<\/event>/gi)) {
+        const block = t.slice(m.index, m.index + m[0].length);
+        const g = tg => { const x = block.match(new RegExp(`<${tg}>\\s*([^<]*?)\\s*</${tg}>`, 'i')); return x ? x[1] : null; };
+        const children = [...block.matchAll(/<child\s([^>]*)\/>/gi)].map(c => { const a = k => (c[1].match(new RegExp(`\\b${k}\\s*=\\s*"([^"]*)"`, 'i')) || [])[1]; return { type: a('type') || '', min: +a('min') || 0, max: +a('max') || 0 }; });
+        evs[key(m[1])] = { name: m[1], rel, block, nominal: +g('nominal') || 0, min: +g('min') || 0, max: +g('max') || 0, active: g('active') !== '0', position: g('position') || '', limit: g('limit') || '', children, dup: evs[key(m[1])] ? evs[key(m[1])].rel : null };
+      }
+    }
+    return evs;
+  }
+  function setTag(block, tg, v) {
+    const re = new RegExp(`(<${tg}>)\\s*[^<]*?\\s*(</${tg}>)`, 'i');
+    if (re.test(block)) return block.replace(re, `$1${v}$2`);
+    const ind = ((block.match(/\n([ \t]*)</) || [])[1]) || '\t\t';
+    return block.replace(/([ \t]*)<\/event>/i, `${ind}<${tg}>${v}</${tg}>\n$1</event>`);
+  }
+  function setChildAttr(block, type, attr, v) {
+    return block.replace(new RegExp(`<child\\s[^>]*\\btype\\s*=\\s*"${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`, 'i'), tag => tag.replace(new RegExp(`\\b${attr}\\s*=\\s*"[^"]*"`, 'i'), `${attr}="${v}"`));
+  }
+  // nuevo bloque del evento con lo que cambió; en vehículos ajusta min/max y los modelos para que de verdad salgan "cuántos"
+  function eventEdit(ev, ed) {
+    let b = ev.block, nom = ed.nominal, mn = ed.min, mx = ed.max;
+    const notes = [];
+    if (/^Vehicle/i.test(ev.name) && nom !== ev.nominal) {
+      if (mn > nom) mn = nom;
+      if (mx < nom) mx = nom;
+      const k = ev.children.length;
+      if (k) {
+        const per = Math.ceil(nom / k), sumMax = ev.children.reduce((a, c) => a + c.max, 0), sumMin = ev.children.reduce((a, c) => a + c.min, 0);
+        for (const c of ev.children) {
+          if (sumMax < nom && c.max < per) { b = setChildAttr(b, c.type, 'max', per); notes.push(`${c.type}: máximo ${c.max} → ${per}`); }
+          if (sumMin > nom && c.min > Math.floor(nom / k)) { b = setChildAttr(b, c.type, 'min', Math.floor(nom / k)); notes.push(`${c.type}: mínimo ${c.min} → ${Math.floor(nom / k)}`); }
+        }
+      }
+    }
+    if (nom !== ev.nominal) b = setTag(b, 'nominal', nom);
+    if (mn !== ev.min) b = setTag(b, 'min', mn);
+    if (mx !== ev.max) b = setTag(b, 'max', mx);
+    if (ed.active !== ev.active) b = setTag(b, 'active', ed.active ? 1 : 0);
+    return { block: b, notes };
+  }
+  async function openServerEvents() {
+    if (!hasSrvApi()) return info('Eventos de mi servidor', '<p>Esto funciona en la app de escritorio.</p>');
+    const mis = await getMission('🎚️ Eventos de mi servidor');
+    if (!mis) return;
+    const files = DIAG.missionFiles(mis), order = DIAG.loadOrder(files['cfgeconomycore.xml']);
+    const evs = readEvents(files, order);
+    const list = Object.values(evs).sort((a, b) => a.name.localeCompare(b.name));
+    if (!list.length) return info('Sin eventos', '<p>No encontré eventos en tu misión (db/events.xml ni en los archivos que carga cfgeconomycore.xml).</p>');
+    const pos = {};
+    for (const m of String(mis.eventspawns || '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) pos[key(m[1])] = (m[2].match(/<pos\b/gi) || []).length;
+    const E = {}; for (const e of list) E[key(e.name)] = { active: e.active, nominal: e.nominal, min: e.min, max: e.max };
+    let filt = 'veh', q = '';
+    const usesPos = e => e.position === 'fixed' && !/^(Animal|Ambient|Infected|Trajectory)/i.test(e.name);
+    const changed = e => { const x = E[key(e.name)]; return x.active !== e.active || x.nominal !== e.nominal || x.min !== e.min || x.max !== e.max; };
+    const posTxt = e => {
+      if (!usesPos(e)) return '<span class="pos">—</span>';
+      const n = pos[key(e.name)] || 0, x = E[key(e.name)];
+      if (!n) return `<span class="pos bad" title="No tiene posiciones en cfgeventspawns.xml: no sale">⚠ sin posiciones</span>`;
+      if (x.active && x.nominal > n) return `<span class="pos bad" title="Solo pueden salir tantos como posiciones">⚠ solo ${n} posiciones</span>`;
+      return `<span class="pos">${n} posiciones</span>`;
+    };
+    const row = e => {
+      const x = E[key(e.name)];
+      return `<div class="evrow ${x.active ? '' : 'off'} ${changed(e) ? 'chg' : ''}" data-ev="${esc(key(e.name))}">
+        <label class="sw" title="Activo / apagado"><input type="checkbox" data-act ${x.active ? 'checked' : ''}><span></span></label>
+        <div class="nm"><b>${esc(evNice(e.name))}</b><span>${esc(e.name)} · ${esc(e.rel)}${e.children.length ? ' · ' + esc(e.children.slice(0, 3).map(c => c.type).join(', ')) + (e.children.length > 3 ? '…' : '') : ''}${e.dup ? ` · ⚠ también en ${esc(e.dup)} (vale este)` : ''}</span></div>
+        <label class="small">Cuántos <input type="number" min="0" step="1" data-nom value="${x.nominal}"></label>
+        ${posTxt(e)}
+        <details class="more"><summary class="muted small">más</summary>
+          <label>Mínimo <input type="number" min="0" step="1" data-min value="${x.min}"></label>
+          <label>Máximo <input type="number" min="0" step="1" data-max value="${x.max}"></label>
+          <span class="muted">${e.children.map(c => `${esc(c.type)} (${c.min}–${c.max})`).join(', ') || 'sin modelos'}</span>
+        </details></div>`;
+    };
+    const counts = {}; for (const e of list) counts[evGroup(e.name)] = (counts[evGroup(e.name)] || 0) + 1;
+    const b = await modal('🎚️ Eventos de mi servidor', `
+      <p class="small">Prende o apaga eventos y cambia <b>cuántos</b> quieres en el mapa a la vez. Nada se guarda hasta que revises los cambios.</p>
+      <div class="evtools">
+        ${EV_GROUPS.filter(g => counts[g[0]]).map(g => `<span class="chip ${g[0] === filt ? 'on' : ''}" data-flt="${g[0]}">${g[1]} <span class="muted small">${counts[g[0]]}</span></span>`).join('')}
+        <span class="chip" data-flt="all">Todos</span>
+        <input id="evQ" placeholder="🔎 Buscar…" spellcheck="false" style="flex:1;min-width:140px">
+      </div>
+      <div class="evlist" id="evList"></div>
+      <div id="evSum" class="muted small" style="margin-top:6px"></div>
+      <p class="muted small">Apagar un evento no borra lo que ya está en el mapa: solo deja de sacar nuevos. En vehículos, al cambiar "cuántos" ajusto solo el mínimo, el máximo y los modelos para que de verdad salgan.</p>
+      <div id="mErr" class="merr"></div>`, {
+      wide: true, okText: 'Revisar cambios',
+      onOpen: body => {
+        const draw = () => {
+          const qq = key(q);
+          const vis = list.filter(e => (filt === 'all' || evGroup(e.name) === filt) && (!qq || key(e.name).includes(qq) || e.children.some(c => key(c.type).includes(qq))));
+          $('#evList', body).innerHTML = vis.map(row).join('') || '<div class="evrow muted">No hay eventos con ese filtro.</div>';
+          const n = list.filter(changed).length;
+          $('#evSum', body).textContent = n ? `✏️ ${n} evento(s) cambiado(s)` : 'Sin cambios todavía.';
+        };
+        body.onclick = e => { const c = e.target.closest('[data-flt]'); if (!c) return; filt = c.dataset.flt; $$('[data-flt]', body).forEach(x => x.classList.toggle('on', x === c)); draw(); };
+        $('#evQ', body).oninput = e => { q = e.target.value.trim(); if (q && filt !== 'all') { filt = 'all'; $$('[data-flt]', body).forEach(x => x.classList.toggle('on', x.dataset.flt === 'all')); } draw(); };
+        const take = e => {
+          const r = e.target.closest('[data-ev]'); if (!r) return null;
+          const x = E[r.dataset.ev], v = Math.max(0, Math.round(+e.target.value || 0));
+          if (e.target.dataset.act !== undefined) x.active = e.target.checked;
+          else if (e.target.dataset.nom !== undefined) x.nominal = v;
+          else if (e.target.dataset.min !== undefined) x.min = v;
+          else if (e.target.dataset.max !== undefined) x.max = v;
+          return r;
+        };
+        body.oninput = e => { if (e.target.id !== 'evQ') take(e); };
+        body.onchange = e => {
+          const r = take(e); if (!r) return;
+          const ev = evs[r.dataset.ev], open = r.querySelector('details').open;
+          r.outerHTML = row(ev);
+          if (open) $(`[data-ev="${CSS.escape(r.dataset.ev)}"] details`, body).open = true;
+          const n = list.filter(changed).length;
+          $('#evSum', body).textContent = n ? `✏️ ${n} evento(s) cambiado(s)` : 'Sin cambios todavía.';
+        };
+        draw();
+      },
+      validate: () => list.some(changed) ? null : 'No cambiaste nada todavía.'
+    });
+    if (!b) return;
+    const T = Object.assign({}, files), changes = [];
+    for (const e of list.filter(changed)) {
+      const x = E[key(e.name)];
+      const r = eventEdit(e, x);
+      if (r.block === e.block) continue;
+      T[e.rel] = T[e.rel].replace(e.block, r.block);
+      const d = DIAG.lineDiff(e.block, r.block);
+      const what = [];
+      if (x.active !== e.active) what.push(x.active ? 'se prende' : 'se apaga');
+      if (x.nominal !== e.nominal) what.push(`cuántos ${e.nominal} → ${x.nominal}`);
+      changes.push({ rel: e.rel, head: `── ${e.name}: ${what.join(', ') || 'mín/máx'}${r.notes.length ? ' (' + r.notes.join('; ') + ')' : ''}`, del: d.del, add: d.add });
+    }
+    await reviewAndSave(mis, files, T, changes, '🎚️ Revisa los cambios de eventos');
+  }
+
+  // ---------- 2.2: Agregar un arma nueva ----------
+  const isGun = i => ['rifle', 'pistol', 'launcher'].includes(i.kind);
+  const SLOT_ES = [[/optic/i, '🔭 Mira'], [/muzzle|suppress/i, '🔇 Supresor / boca'], [/buttstock/i, '🪵 Culata'], [/handguard/i, '✋ Guardamano'], [/flashlight|light/i, '🔦 Linterna'], [/bayonet/i, '🗡️ Bayoneta'], [/wrap/i, '🎨 Camuflaje']];
+  const slotEs = s => (SLOT_ES.find(x => x[0].test(s)) || [0, '🔧 ' + s])[1];
+  const CHANCES = [[0, 'Nunca'], [0.15, 'A veces (15%)'], [0.3, 'Seguido (30%)'], [0.7, 'Casi siempre (70%)'], [1, 'Siempre']];
+  const RARITY = [[1, 1, 'Muy rara (1 en el mapa)'], [2, 1, 'Rara (2)'], [4, 2, 'Normal (4)'], [8, 4, 'Común (8)']];
+  const nearChance = c => CHANCES.reduce((a, x) => Math.abs(x[0] - c) < Math.abs(a[0] - c) ? x : a)[0];
+  function slotCandidates(slot) {
+    const s = key(slot), list = (D.SLOT_ITEMS[s] || []).slice();
+    for (const o of Object.values(S.items)) if ((o.inventorySlot || []).some(x => key(x) === s) && !list.some(n => key(n) === key(o.name))) list.unshift(o.name);
+    return list;
+  }
+  async function pickGunPbo() {
+    const b = await modal('🔫 Agregar un arma nueva', `<p>Primero dame el <b>PBO del arma</b> (el archivo .pbo del mod). La app lee sus cargadores y accesorios.</p>
+      <p><button id="wzPick" class="primary">📁 Elegir el PBO</button><input type="file" id="wzFile" accept=".pbo,.cpp,.bin" multiple hidden></p>
+      <div id="wzMsg" class="muted small"></div><div id="mErr" class="merr"></div>`, {
+      okText: 'Seguir',
+      onOpen: body => {
+        $('#wzPick', body).onclick = () => $('#wzFile', body).click();
+        $('#wzFile', body).onchange = async e => {
+          $('#wzMsg', body).textContent = 'Leyendo…';
+          await handleFiles(e.target.files); e.target.value = '';
+          const g = itemsArr().filter(isGun);
+          $('#wzMsg', body).innerHTML = g.length ? `✔ Encontré: <b>${g.map(i => esc(i.name)).join(', ')}</b>. Toca <b>Seguir</b>.` : 'No encontré armas en ese archivo. ¿Es el PBO correcto?';
+        };
+      },
+      validate: () => itemsArr().some(isGun) ? null : 'Elige el PBO del arma.'
+    });
+    return !!b;
+  }
+  async function addWeapon(preselect) {
+    if (!itemsArr().some(isGun) && !(await pickGunPbo())) return;
+    const guns = itemsArr().filter(isGun);
+    let gun = guns.find(g => key(g.name) === key(preselect || '')) || guns.find(g => g.isNew) || guns[0];
+    let W;
+    const initW = it => {
+      if (!it.type) applySuggest(it);
+      const t = it.type, sp = it.spawn || D.suggestSpawnable(it, S.items);
+      const mags = (it.magazines || []).filter(m => typeof m === 'string');
+      const magGrp = (sp.attachments || []).find(g => g.items.some(x => mags.some(m => key(m) === key(x.name))));
+      const slots = {};
+      for (const sl of (it.attachments || []).filter(x => !/mag/i.test(x))) {
+        const cand = slotCandidates(sl);
+        if (!cand.length) continue;
+        const g = (sp.attachments || []).find(gg => gg !== magGrp && gg.items.some(x => cand.some(c => key(c) === key(x.name))));
+        slots[sl] = { cand, chance: g ? nearChance(g.chance) : 0, items: new Set(g ? g.items.map(x => x.name) : cand.slice(0, 2)) };
+      }
+      const r = RARITY.find(x => x[0] === +t.nominal);
+      W = {
+        usage: new Set(t.usage), value: new Set(t.value), nominal: +t.nominal || 4, min: +t.min || 1, rarityCustom: !r,
+        mags, magChance: magGrp ? nearChance(magGrp.chance) : (mags.length ? 0.7 : 0), magSel: new Set(magGrp ? magGrp.items.map(x => x.name) : mags.slice(0, 1)),
+        loose: mags.some(m => S.items[key(m)]), slots, note: ''
+      };
+    };
+    initW(gun);
+    const tObj = () => ({ name: gun.name, nominal: W.nominal, category: 'weapons', usage: [...W.usage], value: [...W.value], tag: [] });
+    const body0 = () => `
+      <p><b>1.</b> Arma <select id="wzGun">${guns.map(g => `<option value="${esc(key(g.name))}" ${g === gun ? 'selected' : ''}>${esc(g.name)}${g.displayName ? ' — ' + esc(g.displayName) : ''}</option>`).join('')}</select></p>
+      <div id="wzBody"></div><div id="mErr" class="merr"></div>`;
+    const draw = body => {
+      const unknownMags = W.mags.filter(m => !S.items[key(m)]);
+      $('#wzBody', body).innerHTML = `
+        <h3>2. ¿Dónde sale?</h3>
+        <div class="chips" id="wzUsage">${D.USAGES.map(u => `<span class="chip ${W.usage.has(u) ? 'on' : ''}" data-v="${u}">${D.USAGE_ES[u]}</span>`).join('')}</div>
+        <div class="chips" id="wzValue" style="margin-top:6px">${D.VALUES.map(v => `<span class="chip ${v} ${W.value.has(v) ? 'on' : ''}" data-v="${v}">${v}</span>`).join('')}</div>
+        <div class="muted small">Tier1 costa · Tier2 interior · Tier3 norte · Tier4 NWAF/Tisy. Sin tier = sale en todo el mapa. Zona contaminada, Parque e Histórico van <b>sin tier</b>.</div>
+        ${W.note ? `<div class="notes">ℹ️ ${esc(W.note)}</div>` : ''}
+        <div id="wzRisk">${riskHtml(tObj(), gun.name)}</div>
+        <h3>3. ¿Qué tan seguido?</h3>
+        <select id="wzRare">${RARITY.map(r => `<option value="${r[0]}" ${!W.rarityCustom && W.nominal === r[0] ? 'selected' : ''}>${r[2]}</option>`).join('')}${W.rarityCustom ? `<option value="c" selected>Como está (${W.nominal})</option>` : ''}</select>
+        <h3>4. Cargador puesto</h3>
+        ${W.mags.length ? `<div class="wzslot"><div class="hd"><b>🔋 Cargador</b><select data-mc>${CHANCES.map(c => `<option value="${c[0]}" ${c[0] === W.magChance ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></div>
+          <div class="its">${W.mags.map(m => `<label><input type="checkbox" data-mag="${esc(m)}" ${W.magSel.has(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('')}</div></div>
+          <label class="mcheck small"><input type="checkbox" id="wzLoose" ${W.loose ? 'checked' : ''}> Que los cargadores del mod también salgan sueltos en el loot (mismas zonas)</label>
+          ${unknownMags.length ? `<div class="muted small">${unknownMags.map(esc).join(', ')} no vienen en este mod: ya deberías tener su type (vanilla u otro mod).</div>` : ''}`
+        : '<p class="muted small">El config del arma no dice qué cargadores usa.</p>'}
+        <h3>5. Accesorios</h3>
+        ${Object.keys(W.slots).length ? Object.entries(W.slots).map(([sl, o]) => `<div class="wzslot"><div class="hd"><b>${esc(slotEs(sl))}</b> <span class="muted small">${esc(sl)}</span><select data-sc="${esc(sl)}">${CHANCES.map(c => `<option value="${c[0]}" ${c[0] === o.chance ? 'selected' : ''}>${c[1]}</option>`).join('')}</select></div>
+          <div class="its">${o.cand.map(n => `<label><input type="checkbox" data-si="${esc(sl)}" data-n="${esc(n)}" ${o.items.has(n) ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div></div>`).join('')
+        : '<p class="muted small">No conozco accesorios para los slots de esta arma.</p>'}
+        ${(gun.attachments || []).filter(x => !/mag/i.test(x) && !W.slots[x]).length ? `<div class="muted small">Slots sin accesorios conocidos: ${(gun.attachments || []).filter(x => !/mag/i.test(x) && !W.slots[x]).map(esc).join(', ')}</div>` : ''}`;
+    };
+    const drawRisk = body => { const el = $('#wzRisk', body); if (el) el.innerHTML = riskHtml(tObj(), gun.name); };
+    const b = await modal('🔫 Agregar un arma nueva', body0(), {
+      wide: true, okText: '💾 Listo → Exportar',
+      onOpen: body => {
+        draw(body);
+        body.onclick = e => {
+          const rf = e.target.closest('[data-rfix]');
+          if (rf) { const t = tObj(); DIAG.applyRiskFix(t, rf.dataset.rfix); W.usage = new Set(t.usage); W.value = new Set(t.value); W.note = ''; draw(body); return; }
+          const c = e.target.closest('.chip'); if (!c) return;
+          const set = c.closest('#wzUsage') ? W.usage : c.closest('#wzValue') ? W.value : null; if (!set) return;
+          set.has(c.dataset.v) ? set.delete(c.dataset.v) : set.add(c.dataset.v);
+          W.note = '';
+          // si solo quedan zonas del mapa (contaminada, parque, histórico), quitar los tiers como en vanilla
+          const u = [...W.usage].map(key);
+          if (set === W.usage && u.length && u.every(x => DIAG.AREA_USAGES.includes(x)) && W.value.size) { W.value.clear(); W.note = 'Quité los tiers: la zona contaminada, el parque y lo histórico no los usan (con tier no saldría nunca).'; }
+          draw(body);
+        };
+        body.onchange = e => {
+          const el = e.target;
+          if (el.id === 'wzGun') { gun = guns.find(g => key(g.name) === el.value); initW(gun); draw(body); return; }
+          if (el.id === 'wzRare') { if (el.value !== 'c') { const r = RARITY.find(x => x[0] === +el.value); W.nominal = r[0]; W.min = r[1]; W.rarityCustom = false; } drawRisk(body); return; }
+          if (el.id === 'wzLoose') { W.loose = el.checked; return; }
+          if (el.dataset.mc !== undefined) W.magChance = +el.value;
+          if (el.dataset.mag) el.checked ? W.magSel.add(el.dataset.mag) : W.magSel.delete(el.dataset.mag);
+          if (el.dataset.sc) W.slots[el.dataset.sc].chance = +el.value;
+          if (el.dataset.si) { const o = W.slots[el.dataset.si]; el.checked ? o.items.add(el.dataset.n) : o.items.delete(el.dataset.n); }
+        };
+      },
+      validate: () => {
+        if (!W.usage.size && !W.value.size) return 'Elige al menos una zona o un tier (si no, saldría en todo el mapa).';
+        if (W.magChance > 0 && !W.magSel.size) return 'Marca qué cargador sale puesto, o pon "Nunca".';
+        for (const [sl, o] of Object.entries(W.slots)) if (o.chance > 0 && !o.items.size) return `${slotEs(sl)}: marca al menos un accesorio o pon "Nunca".`;
+        return null;
+      }
+    });
+    if (!b) return;
+    // guardar en el trabajo
+    const t = gun.type;
+    Object.assign(t, { nominal: W.nominal, min: Math.min(W.min, W.nominal), category: 'weapons', usage: [...W.usage], value: [...W.value] });
+    Object.assign(gun, { edited: true, isNew: true, skipExport: false });
+    const groupsOut = [];
+    const grp = (chance, names) => { const l = [...names]; if (chance > 0 && l.length) groupsOut.push({ chance, items: l.map(n => ({ name: n, chance: +(1 / l.length).toFixed(2) })) }); };
+    grp(W.magChance, W.magSel);
+    for (const o of Object.values(W.slots)) grp(o.chance, o.items);
+    const old = gun.spawn || D.suggestSpawnable(gun, S.items);
+    gun.spawn = { damageMin: old.damageMin != null ? old.damageMin : 0, damageMax: old.damageMax != null ? old.damageMax : 0.5, hoarder: false, cargo: old.cargo || [], attachments: groupsOut };
+    const looseMags = [];
+    for (const m of W.mags) {
+      const mi = S.items[key(m)]; if (!mi) continue;
+      if (W.loose) {
+        if (!mi.type) applySuggest(mi);
+        Object.assign(mi.type, { nominal: Math.max(2, W.nominal * 3), min: Math.max(1, W.nominal), category: 'weapons', usage: [...W.usage], value: [...W.value] });
+        Object.assign(mi, { edited: true, isNew: true, skipExport: false });
+        looseMags.push(m);
+      } else if (mi.type) { mi.type.nominal = 0; mi.type.min = 0; mi.edited = true; }
+    }
+    save(); selType = key(gun.name);
+    toast(`✔ ${gun.name} listo${looseMags.length ? ' + ' + looseMags.length + ' cargador(es)' : ''}`);
+    await exportWizard();
   }
 
   // Ayuda ❓ en lenguaje simple

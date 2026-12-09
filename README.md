@@ -22,7 +22,11 @@ Funciona en Windows 10 y 11 de 64 bits.
 Al abrirla te pregunta **¿Qué quieres hacer?**:
 - 📦 **Agregar un mod nuevo**
 - 🚗 **Poner un vehículo en el mapa**: lo eliges de la lista de tu servidor, te pregunta si ya tienes su type (si ya existe, no lo repite) y luego marcas dónde sale.
+- 🔫 **Agregar un arma nueva**: das el PBO y eliges dónde sale, qué tan rara es, con qué cargador y qué accesorios (mira, supresor…).
+- 🎚️ **Eventos de mi servidor**: prende o apaga eventos y cambia cuántos carros, helis o trenes quieres en el mapa.
 - 🩺 **Revisar mi servidor**
+
+La app **te avisa si un item no va a salir** (por ejemplo zona contaminada con tier, o una zona sin edificios en tu mapa) y lo arregla con un clic.
 
 Las pestañas de abajo están para quien quiere más control. Types, Spawnable y Persistencia aparecen al marcar **Modo avanzado**.
 
@@ -34,13 +38,15 @@ Las pestañas de abajo están para quien quiere más control. Types, Spawnable y
 | **4. Eventos** | Eventos de vehículos con posiciones: pegas coordenadas o las marcas en **iZurvive** dentro de la app. *Asistente de vehículo completo*: type, piezas, spawnable y evento en un paso. |
 | **5. Persistencia** | Lifetime de vehículos, tiendas, barriles y bases, y todos los valores de `globals.xml` explicados. |
 | **6. Exportar** | Eliges tu misión (carpeta o servidor) y la app escribe los archivos en `db/`, agrega las líneas a `cfgeconomycore.xml` y las posiciones a `cfgeventspawns.xml`. Antes te enseña todo en verde y rojo. Detecta restos de exportaciones viejas y duplicados. Siempre guarda `.bak`. |
-| **7. Servidor** | Conexión **SFTP** (cifrada) o FTP a tu hosting (Pingperfect, Nitrado, GTX…). **Diagnóstico**: revisa la misión (XML roto, categorías que no existen, types repetidos, eventos sin posiciones…) y lee el `.RPT` / `script.log` para explicarte los errores en español. Arreglos con un clic. |
+| **7. Servidor** | Conexión **SFTP** (cifrada) o FTP a tu hosting (Pingperfect, Nitrado, GTX…). **Diagnóstico**: revisa la misión (XML roto, categorías que no existen, types repetidos, eventos sin posiciones…) y lee el `.RPT`, `script.log` y el log de LBmaster para explicarte los errores en español: items que no logran salir ("search overtime", 0 lugares según XMLEditor), armas rotas que pueden tumbar el servidor, errores de mods. Arreglos con un clic. |
 
 Cada **trabajo** (un mod, un evento, un paquete) se guarda aparte, para que no queden rastros de un trabajo en otro.
 
 <details>
 <summary>📸 Más capturas</summary>
 
+![Agregar un arma](docs/08-agregar-arma.png)
+![Eventos de mi servidor](docs/09-eventos-servidor.png)
 ![Poner un vehículo](docs/07-poner-vehiculo.png)
 ![Editor de types](docs/02-types.png)
 ![Importar](docs/01-importar.png)

@@ -1,12 +1,11 @@
-## DayZ Types Studio 2.1 — más fácil
+## DayZ Types Studio 2.2 — que todo salga
 
-- 🏠 **Pantalla de inicio** con 3 botones: agregar un mod, poner un vehículo en el mapa y revisar mi servidor.
-- 🚗 **Poner un vehículo en el mapa**: lo eliges de la lista de tu servidor y la app **te pregunta si ya tienes su type**. Si ya lo tienes, no lo repite.
-- 🚀 **Exportar más claro**: una frase dice qué se agrega y qué se quita, y lo que ya tienes en el servidor no se vuelve a subir.
-- ❓ **Ayuda** en cada campo, en lenguaje simple.
-- ⚙️ **Modo avanzado** para editar a mano types, spawnable y persistencia.
+- ⛔ **Te avisa si un item no va a salir** (por ejemplo zona contaminada con tier) y lo arregla con un clic: en Types, antes de exportar y al revisar la misión.
+- 📜 **Logs más útiles**: items que el servidor no logra poner ("search overtime"), items con **0 lugares** (XMLEditor de GameLabs) y **armas rotas que pueden tumbar el servidor** (LBmaster). Puedes abrir varios logs a la vez.
+- 🔫 **Agregar un arma nueva**: das el PBO y eliges dónde sale, qué tan rara es, el cargador y los accesorios con su probabilidad.
+- 🎚️ **Eventos de mi servidor**: prende o apaga eventos y cambia cuántos carros (o helis, trenes, animales…) quieres en el mapa.
 
-**Descarga:** `DayZTypesStudio-Setup-2.1.0.exe` (instalador) o `DayZTypesStudio-Portable-2.1.0.exe`.
+**Descarga:** `DayZTypesStudio-Setup-2.2.0.exe` (instalador) o `DayZTypesStudio-Portable-2.2.0.exe`.
 > SmartScreen puede avisar porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
 
 Todos los cambios están en [CHANGELOG.md](CHANGELOG.md).
