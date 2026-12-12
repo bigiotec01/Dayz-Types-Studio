@@ -256,6 +256,59 @@ async function push(cfg, localDir, rels, removes, hashes) {
   });
 }
 
+// ---------- Fotos de la misión: bajar TODA la misión (menos la persistencia) ----------
+// Nunca se toca storage_* (la persistencia: bases, carros, jugadores) ni respaldos .bak ni logs.
+const SKIP_DIR = n => /^storage_/i.test(n) || n.startsWith('.');
+const SKIP_FILE = n => /\.bak$|\.(rpt|adm|log|mdmp)$/i.test(n);
+const SNAP_LIMITS = { file: 64 * 1024 * 1024, total: 600 * 1024 * 1024, count: 5000 };
+async function walk(S, root) {
+  const files = [], skipped = [];
+  const queue = [''];
+  while (queue.length) {
+    const rel = queue.shift();
+    let ls; try { ls = await S.list(rel ? rjoin(root, rel) : root); } catch (e) { if (!rel) throw e; skipped.push(rel + '/ (no se pudo leer)'); continue; }
+    for (const f of ls) {
+      if (f.name === '.' || f.name === '..') continue;
+      const r = rel ? rel + '/' + f.name : f.name;
+      if (f.isDirectory) { if (SKIP_DIR(f.name)) skipped.push(r + '/ (persistencia, no se toca)'); else queue.push(r); }
+      else if (f.isFile && !SKIP_FILE(f.name)) files.push({ rel: r, size: f.size });
+    }
+  }
+  return { files, skipped };
+}
+async function pullAll(cfg, localDir, onProgress) {
+  return withClient(cfg, async S => {
+    const root = cfg.missionPath;
+    const { files, skipped } = await walk(S, root);
+    if (!files.some(f => f.rel.toLowerCase() === 'cfgeconomycore.xml')) throw new Error('En ' + root + ' no está cfgeconomycore.xml');
+    const hashes = {}; let total = 0, n = 0;
+    for (const f of files) {
+      if (f.size > SNAP_LIMITS.file) { skipped.push(f.rel + ' (muy grande)'); continue; }
+      if (total + f.size > SNAP_LIMITS.total || n >= SNAP_LIMITS.count) { skipped.push(f.rel + ' (límite de tamaño)'); continue; }
+      const b = await S.read(rjoin(root, f.rel), f.size);
+      const dst = path.join(localDir, ...f.rel.split('/'));
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.writeFileSync(dst, b);
+      hashes[f.rel] = sha1(b); total += b.length; n++;
+      if (onProgress) onProgress(n, files.length, f.rel);
+    }
+    return { hashes, count: n, bytes: total, skipped };
+  });
+}
+// cómo están ahora unos archivos en el servidor (null = no existe)
+async function remoteHashes(cfg, rels) {
+  return withClient(cfg, async S => {
+    const out = {}, dirs = {};
+    for (const rel of rels) {
+      const remote = rjoin(cfg.missionPath, rel), dir = path.posix.dirname(remote), name = path.posix.basename(remote);
+      if (!dirs[dir]) { try { dirs[dir] = await S.list(dir); } catch (_) { dirs[dir] = []; } }
+      const e = dirs[dir].find(f => f.isFile && f.name.toLowerCase() === name.toLowerCase());
+      out[rel] = e ? sha1(await S.read(remote, e.size)) : null;
+    }
+    return out;
+  });
+}
+
 async function listLogs(cfg) {
   return withClient(cfg, async S => {
     const ls = await S.list(cfg.logsPath);
@@ -277,4 +330,4 @@ async function getLog(cfg, name, maxBytes = 24 * 1024 * 1024) {
   });
 }
 
-module.exports = { discover, test, pull, push, listLogs, getLog, niceError, CORE, cleanHost };
+module.exports = { discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };

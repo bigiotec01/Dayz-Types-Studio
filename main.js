@@ -149,10 +149,161 @@ ipcMain.handle('srv-push', wrap(async (e, dir, rels, removes) => {
   if (!Array.isArray(rels) || !Array.isArray(removes)) throw new Error('Datos inválidos');
   const ok = r => typeof r === 'string' && r && !r.split(/[\\/]/).includes('..') && !path.isAbsolute(r) && !/^[\\/]/.test(r);
   if (![...rels, ...removes].every(ok)) throw new Error('Ruta inválida');
+  const snap = snapBeforeUpload(rels, removes);
   const r = await FTP.push(srvWithPass(), lastPull.dir, rels, removes, lastPull.hashes);
-  if (r.ok) lastPull = null; // después de subir hay que volver a bajar para el siguiente cambio
+  if (r.ok) { lastPull = null; if (snap) r.undo = snap.id; } // después de subir hay que volver a bajar para el siguiente cambio
+  else if (snap) fs.rmSync(snap.dir, { recursive: true, force: true });
   return r;
 }));
+// ---------- Fotos de la misión (para volver atrás) ----------
+// Documentos\DayZ Types Studio\fotos\<id>\foto.json + archivos\...  Nunca incluyen la persistencia (storage_*).
+const crypto = require('crypto');
+const snapBase = () => path.join(app.getPath('documents'), 'DayZ Types Studio', 'fotos');
+const SNAP_ID = /^\d{14}_[a-f0-9]{6}$/;
+function snapDir(id) {
+  if (!SNAP_ID.test(String(id))) throw new Error('Foto inválida');
+  const d = path.join(snapBase(), id);
+  if (!fs.existsSync(path.join(d, 'foto.json'))) throw new Error('Esa foto ya no existe');
+  return d;
+}
+const snapMeta = id => JSON.parse(fs.readFileSync(path.join(snapDir(id), 'foto.json'), 'utf8'));
+function newSnap(meta) {
+  const id = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '_' + crypto.randomBytes(3).toString('hex');
+  const d = path.join(snapBase(), id);
+  fs.mkdirSync(path.join(d, 'archivos'), { recursive: true });
+  return { id, dir: d, files: path.join(d, 'archivos'), save: m => fs.writeFileSync(path.join(d, 'foto.json'), JSON.stringify(Object.assign({ id, date: Date.now() }, meta, m), null, 1)) };
+}
+const sha1 = b => crypto.createHash('sha1').update(b).digest('hex');
+// recorre una carpeta local igual que el servidor (sin storage_*, .bak ni logs)
+function hashLocal(root) {
+  const out = {}, stack = [''];
+  while (stack.length) {
+    const rel = stack.pop();
+    for (const f of fs.readdirSync(path.join(root, ...rel.split('/').filter(Boolean)), { withFileTypes: true })) {
+      const r = rel ? rel + '/' + f.name : f.name;
+      if (f.isDirectory()) { if (!FTP.SKIP_DIR(f.name)) stack.push(r); }
+      else if (f.isFile() && !FTP.SKIP_FILE(f.name)) out[r] = sha1(fs.readFileSync(path.join(root, ...r.split('/'))));
+    }
+  }
+  return out;
+}
+const safeRel = r => typeof r === 'string' && r && !r.split(/[\\/]/).includes('..') && !path.isAbsolute(r) && !/^[\\/]/.test(r);
+const progress = e => (n, t, rel) => { try { e.sender.send('progress', { n, t, rel }); } catch (_) { } };
+function pruneAuto() { // se guardan las últimas 30 fotos automáticas
+  try {
+    const auto = fs.readdirSync(snapBase()).filter(id => SNAP_ID.test(id)).map(id => { try { return snapMeta(id); } catch (_) { return null; } }).filter(m => m && m.auto).sort((a, b) => b.date - a.date);
+    for (const m of auto.slice(30)) fs.rmSync(path.join(snapBase(), m.id), { recursive: true, force: true });
+  } catch (_) { }
+}
+ipcMain.handle('snap-list', async () => {
+  try {
+    if (!fs.existsSync(snapBase())) return { ok: true, list: [] };
+    const list = fs.readdirSync(snapBase()).filter(id => SNAP_ID.test(id)).map(id => { try { const m = snapMeta(id); return { id: m.id, name: m.name, date: m.date, source: m.source, kind: m.kind, auto: !!m.auto, count: Object.keys(m.files || {}).length, created: (m.created || []).length, bytes: m.bytes || 0, skipped: (m.skipped || []).length }; } catch (_) { return null; } }).filter(Boolean).sort((a, b) => b.date - a.date);
+    return { ok: true, list };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('snap-create', wrap(async (e, src, name) => {
+  name = String(name || '').trim().slice(0, 80) || 'Foto';
+  let pickDir = null;
+  if (src === 'pc') {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta de tu misión (dayzOffline.chernarusplus)', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    pickDir = r.filePaths[0];
+    if (!fs.existsSync(path.join(pickDir, 'cfgeconomycore.xml'))) throw new Error('En esa carpeta no está cfgeconomycore.xml. Elige la carpeta de la misión.');
+  }
+  const S = newSnap({ name, kind: 'full', source: src === 'pc' ? 'pc' : 'servidor' });
+  try {
+    if (src === 'pc') {
+      const files = hashLocal(pickDir); let bytes = 0;
+      for (const rel of Object.keys(files)) { const dst = path.join(S.files, ...rel.split('/')); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(path.join(pickDir, ...rel.split('/')), dst); bytes += fs.statSync(dst).size; }
+      S.save({ files, bytes, from: pickDir, skipped: [] });
+      return { ok: true, id: S.id, count: Object.keys(files).length, bytes };
+    }
+    const cfg = srvWithPass();
+    if (!cfg.missionPath) throw new Error('Falta la carpeta de la misión en el servidor.');
+    const r = await FTP.pullAll(cfg, S.files, progress(e));
+    S.save({ files: r.hashes, bytes: r.bytes, from: cfg.missionPath, skipped: r.skipped });
+    return { ok: true, id: S.id, count: r.count, bytes: r.bytes, skipped: r.skipped };
+  } catch (err) { fs.rmSync(S.dir, { recursive: true, force: true }); throw err; }
+}));
+ipcMain.handle('snap-delete', async (e, id) => { try { fs.rmSync(snapDir(id), { recursive: true, force: true }); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } });
+// compara la foto con cómo está ahora (el servidor o una carpeta) — antes de volver se saca una foto de seguridad
+let pendingRestore = null;
+ipcMain.handle('snap-plan', wrap(async (e, id, target) => {
+  const meta = snapMeta(id);
+  let cur, dir = null, safety = null;
+  if (target === 'pc') {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta de la misión donde quieres volver a la foto', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    dir = r.filePaths[0];
+    if (!fs.existsSync(path.join(dir, 'cfgeconomycore.xml'))) throw new Error('En esa carpeta no está cfgeconomycore.xml. Elige la carpeta de la misión.');
+    cur = hashLocal(dir);
+  } else {
+    const cfg = srvWithPass();
+    const S = newSnap({ name: 'Antes de volver a «' + meta.name + '»', kind: 'full', source: 'servidor', auto: true });
+    try { const r = await FTP.pullAll(cfg, S.files, progress(e)); S.save({ files: r.hashes, bytes: r.bytes, from: cfg.missionPath, skipped: r.skipped }); cur = r.hashes; safety = S.id; }
+    catch (err) { fs.rmSync(S.dir, { recursive: true, force: true }); throw err; }
+    pruneAuto();
+  }
+  const files = meta.files || {}, changed = [], missing = [], removes = [];
+  let same = 0;
+  for (const [rel, h] of Object.entries(files)) { if (!(rel in cur)) missing.push(rel); else if (cur[rel] !== h) changed.push(rel); else same++; }
+  for (const rel of meta.created || []) if (rel in cur) removes.push(rel);
+  const extra = meta.kind === 'full' ? Object.keys(cur).filter(r => !(r in files)) : [];
+  pendingRestore = { id, target: target === 'pc' ? 'pc' : 'srv', dir, cur };
+  return { ok: true, name: meta.name, changed, missing, removes, same, extra, safety };
+}));
+ipcMain.handle('snap-restore', wrap(async (e, id, rels, removes) => {
+  const P = pendingRestore;
+  if (!P || P.id !== id) throw new Error('Vuelve a abrir la foto (cambió algo).');
+  if (!Array.isArray(rels) || !Array.isArray(removes) || ![...rels, ...removes].every(safeRel)) throw new Error('Ruta inválida');
+  const meta = snapMeta(id), src = path.join(snapDir(id), 'archivos');
+  if (!rels.every(r => r in (meta.files || {})) || !removes.every(r => (meta.created || []).includes(r))) throw new Error('Datos inválidos');
+  pendingRestore = null;
+  if (P.target === 'pc') {
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12), done = [];
+    for (const rel of rels) {
+      const t = path.resolve(P.dir, ...rel.split('/')); if (!t.startsWith(path.resolve(P.dir) + path.sep)) throw new Error('Ruta inválida');
+      fs.mkdirSync(path.dirname(t), { recursive: true });
+      if (fs.existsSync(t)) fs.copyFileSync(t, t + '.' + stamp + '.bak');
+      fs.copyFileSync(path.join(src, ...rel.split('/')), t); done.push(rel);
+    }
+    for (const rel of removes) { const t = path.resolve(P.dir, ...rel.split('/')); if (t.startsWith(path.resolve(P.dir) + path.sep) && fs.existsSync(t)) { fs.renameSync(t, t + '.' + stamp + '.bak'); done.push(rel); } }
+    return { ok: true, uploaded: rels, renamed: removes, dir: P.dir };
+  }
+  const hashes = {}; for (const r of [...rels, ...removes]) if (P.cur[r]) hashes[r] = P.cur[r];
+  const r = await FTP.push(srvWithPass(), src, rels, removes, hashes);
+  lastPull = null;
+  return r;
+}));
+// antes de subir: guardar cómo estaban en el servidor los archivos que se van a reemplazar (para deshacer)
+function snapBeforeUpload(rels, removes) {
+  try {
+    const files = {}, created = [], S = newSnap({ kind: 'subida', source: 'servidor', auto: true });
+    let bytes = 0;
+    for (const rel of [...rels, ...removes]) {
+      const h = lastPull.hashes[rel];
+      if (!h) { created.push(rel); continue; }
+      const local = path.join(lastPull.dir, ...rel.split('/'));
+      const dir = path.dirname(local), base = path.basename(local);
+      // el original es el .bak más viejo que dejó la app; si no hay, el archivo no se cambió
+      const baks = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith(base + '.') && /\.\d{12}\.bak$/.test(f)).sort() : [];
+      const cands = [...baks.map(b => path.join(dir, b)), local].filter(f => fs.existsSync(f));
+      const orig = cands.find(f => sha1(fs.readFileSync(f)) === h);
+      if (!orig) continue;
+      const dst = path.join(S.files, ...rel.split('/')); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(orig, dst);
+      files[rel] = h; bytes += fs.statSync(dst).size;
+    }
+    if (!Object.keys(files).length && !created.length) { fs.rmSync(S.dir, { recursive: true, force: true }); return null; }
+    const names = [...rels, ...removes].map(r => r.split('/').pop());
+    S.save({ name: 'Antes de subir: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? ` y ${names.length - 3} más` : ''), files, created, bytes });
+    pruneAuto();
+    return S;
+  } catch (_) { return null; }
+}
+
 ipcMain.handle('srv-logs', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) throw new Error('Falta la carpeta de logs en el servidor.'); return { ok: true, files: await FTP.listLogs(cfg) }; }));
 ipcMain.handle('srv-log', wrap(async (e, name) => Object.assign({ ok: true, name }, await FTP.getLog(srvWithPass(), name))));
 ipcMain.handle('pick-log', async (e) => {

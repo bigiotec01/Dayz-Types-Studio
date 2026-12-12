@@ -79,3 +79,24 @@ test('arreglo en texto: quitar tiers / agregar Militar / nominal 0', () => {
   assert.match(T['db/types_g36.xml'], /<nominal>0<\/nominal>/);
   for (const x of Object.values(T)) assert.ok(new DOMParser().parseFromString(x, 'text/xml'));
 });
+
+test('lootmax: SupplyBox pide 8 y caben 4 (vanilla), se arregla en events.xml', () => {
+  const proto = `<prototype><defaults><default name="container" lootmax="4" /></defaults>
+<group name="StaticObj_Misc_SupplyBox1_DE" lootmax="8"><usage name="Military"/><container name="lootFloor"><category name="food"/></container></group>
+<group name="Wreck_UH1Y"><container name="a" lootmax="10"/><container name="b" lootmax="5"/></group></prototype>`;
+  const caps = DIAG.protoCaps(proto);
+  assert.equal(caps['staticobj_misc_supplybox1_de'], 4); assert.equal(caps['wreck_uh1y'], 15);
+  const files = { 'cfgeconomycore.xml': '<economycore></economycore>', 'db/events.xml': `<events>\n\t<event name="StaticAirplaneCrate">\n\t\t<nominal>9</nominal>\n\t\t<children>\n\t\t\t<child lootmax="8" lootmin="4" max="0" min="0" type="StaticObj_Misc_SupplyBox1_DE"/>\n\t\t</children>\n\t</event>\n\t<event name="StaticHeliCrash">\n\t\t<children>\n\t\t\t<child lootmax="15" lootmin="10" max="3" min="1" type="Wreck_UH1Y"/>\n\t\t</children>\n\t</event>\n</events>\n` };
+  const order = DIAG.loadOrder(files['cfgeconomycore.xml']);
+  const iss = DIAG.eventLootIssues(files, order, caps);
+  assert.equal(iss.length, 1); assert.equal(iss[0].want, 8); assert.equal(iss[0].cap, 4);
+  const f = DIAG.eventLootFix('StaticAirplaneCrate', 'StaticObj_Misc_SupplyBox1_DE', 4, files, order);
+  const T = Object.assign({}, files); const ch = f.run(T);
+  assert.match(T['db/events.xml'], /<child lootmax="4" lootmin="2" max="0" min="0" type="StaticObj_Misc_SupplyBox1_DE"\/>/);
+  assert.match(T['db/events.xml'], /lootmax="15" lootmin="10"/);
+  assert.equal(ch.length, 1);
+  assert.equal(DIAG.eventLootFix('StaticAirplaneCrate', 'StaticObj_Misc_SupplyBox1_DE', 4, T, order), null); // ya arreglado
+  const r = DIAG.analyzeLog('[CE][SpawnRandomLoot] (StaticAirplaneCrate) :: Type: StaticObj_Misc_SupplyBox1_DE :: !!! Sum of container LootMax is lower than event child LootMax (4 < 8)\n[CE][SpawnRandomLoot] (StaticAirplaneCrate) :: Type: StaticObj_Misc_SupplyBox1_DE :: !!! Wanting to spawn more loot than possible (7 > 4)');
+  const i = r.issues.filter(x => x.fixLoot);
+  assert.equal(i.length, 1); assert.equal(i[0].count, 2); assert.deepEqual(i[0].data, { ev: 'StaticAirplaneCrate', child: 'StaticObj_Misc_SupplyBox1_DE', cap: 4 });
+});

@@ -1498,7 +1498,8 @@
   async function loadSrv() { if (hasSrvApi()) srv = await window.dzapi.srvGet(); return srv; }
   const srvReady = () => !!(srv && srv.host && srv.user && srv.hasPass && srv.missionPath);
   function busy(msg) {
-    const m = $('#modal'); $('#mTitle').textContent = '⏳ Un momento'; $('#mBody').innerHTML = `<p>${esc(msg)}</p>`;
+    const m = $('#modal'); $('#mTitle').textContent = '⏳ Un momento'; $('#mBody').innerHTML = `<p>${esc(msg)}</p><p id="busyP" class="muted small"></p>`;
+    if (window.dzapi && window.dzapi.onProgress) window.dzapi.onProgress(p => { const el = $('#busyP'); if (el) el.textContent = `${p.n} de ${p.t} archivos · ${p.rel}`; });
     $('#mOk').hidden = true; $('#mCancel').hidden = true; m.hidden = false;
     return () => { m.hidden = true; $('#mOk').hidden = false; };
   }
@@ -1590,7 +1591,7 @@
     const r = await withBusy('Subiendo al servidor…', () => window.dzapi.srvPush(mis.dir, rels, removes));
     if (!r.ok && r.conflicts) { await info('⚠️ Alguien cambió el servidor', `<p>Estos archivos cambiaron en el servidor después de que los bajé, así que no subí nada para no borrar esos cambios:</p><ul>${r.conflicts.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><p>Vuelve a exportar: la app los baja de nuevo con los cambios.</p>`); return false; }
     if (!r.ok) { await info('Error al subir', `<p>${esc(r.error)}</p>`); return false; }
-    await info('✔ Subido al servidor', `<p>Subí ${r.uploaded.length} archivo(s)${r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p><p><b>Reinicia el servidor</b> desde el panel de tu hosting para que cargue los cambios.</p><p class="muted small">Una copia de cómo estaba el servidor antes quedó en Documentos\\DayZ Types Studio\\servidor (se guardan las últimas 10).</p>`);
+    await info('✔ Subido al servidor', `<p>Subí ${r.uploaded.length} archivo(s)${r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p><p><b>Reinicia el servidor</b> desde el panel de tu hosting para que cargue los cambios.</p>${r.undo ? '<p class="muted small">🕰️ Guardé cómo estaban esos archivos antes de subir. Si algo sale mal: <b>Inicio → Fotos de mi misión</b> → «Antes de subir…» → Volver.</p>' : ''}`);
     return true;
   }
 
@@ -1710,6 +1711,7 @@
       if (!i.name) continue;
       if (i.fixSpawn) { i.fix = DIAG.typeSpawnFix(i.name, DG.res.files, DG.res.order, { proto: DG.res.proto, map: DG.mis && DG.mis.dir }); if (i.fix) i.fix.def = true; continue; }
       if (i.fixZero) { i.fix = DIAG.typeNominalZeroFix(i.name, DG.res.files, DG.res.order); continue; }
+      if (i.fixLoot && i.data) { i.fix = DIAG.eventLootFix(i.data.ev, i.data.child, i.data.cap, DG.res.files, DG.res.order); if (!i.fix && DIAG.eventBlock(i.data.ev, DG.res.files, DG.res.order)) i.detail += ' ✔ En tu misión ya está bajado: el aviso se va después del próximo reinicio.'; continue; }
       if (!i.fixType) continue;
       const f = DIAG.typeRemovalFix(i.name, DG.res.files, DG.res.order);
       if (f) { i.fix = f; if (DIAG.loadOrder(DG.res.files['cfgeconomycore.xml']).types.filter(r => f.label.includes(r)).every(r => r === 'db/types.xml') && !i.mine) { i.sev = 'info'; i.detail += ' Está solo en el types.xml vanilla: no hace daño.'; } }
@@ -1717,7 +1719,7 @@
     res.issues.forEach((i, n) => i.id = 'l' + n);
     const extra = `${res.stats.length ? `<div class="notes">📊 ${res.stats.map(esc).join(' · ')}</div>` : ''}
       ${res.mentions.length ? `<details class="chg" open><summary>🔎 <b>Lo que dice el log de tu trabajo (${esc(S.jobName)})</b> <span class="muted small">${res.mentions.length} línea(s)</span></summary><div class="mentions">${res.mentions.map(m => esc(m.l)).join('\n')}</div></details>` : (watch.length ? `<div class="notes">🔎 El log no menciona nada de tu trabajo <b>${esc(S.jobName)}</b>.</div>` : '')}
-      ${!DG.res && res.issues.some(i => i.fixType || i.fixSpawn || i.fixZero) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
+      ${!DG.res && res.issues.some(i => i.fixType || i.fixSpawn || i.fixZero || i.fixLoot) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
     renderDiag(`Log: ${lg.name}`, res.issues, extra);
   }
   $('#dMisSrv').onclick = () => runMissionDiag(true);
@@ -1744,6 +1746,8 @@
   $('#hSrv').onclick = () => showTab('server');
   $('#hGun').onclick = () => addWeapon();
   $('#hEv').onclick = () => openServerEvents();
+  $('#hSnap').onclick = () => openSnapshots();
+  $('#hSeason').onclick = () => openSeason();
   $('#hExport').onclick = () => { showTab('export'); exportWizard(); };
 
   // Asistente "Poner un vehículo en el mapa": usa la lista de tu servidor y pregunta si ya tienes el type
@@ -2143,6 +2147,186 @@
     save(); selType = key(gun.name);
     toast(`✔ ${gun.name} listo${looseMags.length ? ' + ' + looseMags.length + ' cargador(es)' : ''}`);
     await exportWizard();
+  }
+
+  // ---------- 2.3: Fotos de mi misión (volver atrás) ----------
+  const fmtMB = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  const fmtDate = t => new Date(t).toLocaleString('es', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  async function openSnapshots() {
+    if (!(window.dzapi && window.dzapi.snapList)) return info('Fotos de mi misión', '<p>Esto funciona en la app de escritorio.</p>');
+    for (;;) {
+      const L = await window.dzapi.snapList();
+      if (!L.ok) return info('Error', `<p>${esc(L.error)}</p>`);
+      let act = null;
+      const icon = x => x.kind === 'subida' ? '⬆️' : x.auto ? '🛟' : '📸';
+      const b = await modal('🕰️ Fotos de mi misión', `
+        <p class="small">Una <b>foto</b> es una copia completa de tu misión (types, eventos, cfggameplay, clima…) para <b>volver a como estaba</b> cuando quieras. Ejemplo: saca una antes del invierno y en enero vuelves a ella.</p>
+        <p class="small muted">La persistencia (<code>storage_1</code>: bases, carros, jugadores) <b>nunca</b> se copia ni se toca.</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <input id="snName" placeholder="Nombre de la foto (ej: Antes del invierno)" style="flex:1;min-width:220px" spellcheck="false">
+          <button id="snSrv" class="primary" ${srvReady() ? '' : 'disabled title="Configura el servidor en la pestaña 7"'}>📸 Foto del servidor</button>
+          <button id="snPc">📸 Foto de una carpeta</button>
+        </div>
+        <div class="evlist" style="margin-top:10px">${L.list.length ? L.list.map(x => `<div class="evrow" style="grid-template-columns:1fr auto" data-snap="${esc(x.id)}">
+          <div class="nm"><b>${icon(x)} ${esc(x.name)}</b><span>${esc(fmtDate(x.date))} · ${x.source === 'pc' ? 'carpeta de tu PC' : 'servidor'} · ${x.count} archivo(s)${x.created ? ` + ${x.created} nuevo(s)` : ''} · ${fmtMB(x.bytes)}${x.skipped ? ` · ${x.skipped} saltado(s)` : ''}</span></div>
+          <div class="row" style="gap:4px"><button data-do="srv" ${srvReady() ? '' : 'disabled'}>↩️ Volver (servidor)</button><button data-do="pc">↩️ Volver (carpeta)</button><button data-do="del" title="Borrar esta foto">🗑</button></div>
+        </div>`).join('') : '<div class="evrow muted" style="grid-template-columns:1fr">Todavía no tienes fotos. Saca una antes de cualquier cambio grande.</div>'}</div>
+        <p class="muted small">📸 tus fotos · ⬆️ automáticas antes de cada subida · 🛟 automáticas antes de volver (se guardan las últimas 30 automáticas). Están en Documentos\\DayZ Types Studio\\fotos.</p><div id="mErr" class="merr"></div>`, {
+        wide: true, okText: 'Cerrar', noCancel: true,
+        onOpen: body => {
+          $('#snName', body).value = 'Foto del ' + new Date().toLocaleDateString('es', { day: 'numeric', month: 'long' });
+          body.onclick = e => {
+            const t = e.target.closest('button'); if (!t) return;
+            const row = t.closest('[data-snap]');
+            if (t.id === 'snSrv' || t.id === 'snPc') act = { kind: 'new', src: t.id === 'snSrv' ? 'srv' : 'pc', name: $('#snName', body).value.trim() };
+            else if (row && t.dataset.do) act = { kind: t.dataset.do, id: row.dataset.snap, name: (L.list.find(x => x.id === row.dataset.snap) || {}).name };
+            else return;
+            $('#mOk').click();
+          };
+        }
+      });
+      if (!b || !act) return;
+      if (act.kind === 'new') {
+        const r = await withBusy(act.src === 'srv' ? 'Bajando toda la misión del servidor (puede tardar 1–3 minutos)…' : 'Copiando la carpeta…', () => window.dzapi.snapCreate(act.src, act.name));
+        if (r && r.ok) await info('✔ Foto guardada', `<p>«${esc(act.name)}»: ${r.count} archivo(s), ${fmtMB(r.bytes)}.</p>${r.skipped && r.skipped.length ? `<details><summary class="muted small">No se copió (${r.skipped.length})</summary><ul class="small">${r.skipped.slice(0, 40).map(x => `<li><code>${esc(x)}</code></li>`).join('')}</ul></details>` : ''}`);
+        else if (r && r.error) await info('No se pudo sacar la foto', `<p>${esc(r.error)}</p>`);
+        continue;
+      }
+      if (act.kind === 'del') {
+        const ok = await modal('🗑 Borrar foto', `<p>¿Borrar la foto «${esc(act.name)}»? No se puede deshacer. Tu servidor no se toca.</p>`, { okText: 'Borrar' });
+        if (ok) await window.dzapi.snapDelete(act.id);
+        continue;
+      }
+      await restoreSnapshot(act.id, act.kind);
+    }
+  }
+  async function restoreSnapshot(id, target) {
+    const P = await withBusy(target === 'srv' ? 'Primero guardo una foto de cómo está tu servidor ahora (por si quieres volver), y comparo…' : 'Comparando…', () => window.dzapi.snapPlan(id, target === 'srv' ? 'srv' : 'pc'));
+    if (!P || !P.ok) { if (P && P.error) await info('No se pudo comparar', `<p>${esc(P.error)}</p>`); return; }
+    const list = (arr, k, txt) => arr.length ? `<h3>${txt} (${arr.length})</h3><div class="its small" style="max-height:28vh;overflow:auto">${arr.map(r => `<label style="display:block"><input type="checkbox" data-${k}="${esc(r)}" checked> <code>${esc(r)}</code></label>`).join('')}</div>` : '';
+    if (!P.changed.length && !P.missing.length && !P.removes.length) return info('Ya está igual', `<p>${target === 'srv' ? 'Tu servidor' : 'Esa carpeta'} ya está igual que la foto «${esc(P.name)}». No hay nada que cambiar.</p>`);
+    const b = await modal(`↩️ Volver a «${P.name}»`, `
+      <p>${target === 'srv' ? 'En tu <b>servidor</b>' : 'En esa <b>carpeta</b>'} se ponen los archivos como estaban en la foto. Desmarca lo que no quieras.</p>
+      ${list(P.changed, 'rel', '✏️ Se ponen como estaban')}
+      ${list(P.missing, 'rel', '➕ Ya no existen y se vuelven a poner')}
+      ${list(P.removes, 'rm', '📦 Se crearon en esa subida: se renombran a .bak')}
+      <p class="muted small">${P.same} archivo(s) ya están iguales.${P.extra.length ? ` ${P.extra.length} archivo(s) que agregaste después de la foto <b>no se tocan</b> (no se borra nada).` : ''}</p>
+      ${P.safety ? '<p class="small">🛟 Ya guardé una foto de cómo estaba el servidor justo ahora, por si quieres regresar.</p>' : '<p class="small">Cada archivo que se cambia queda con copia <code>.bak</code>.</p>'}
+      <p class="small"><b>La persistencia no se toca.</b> Después <b>reinicia el servidor</b>. Lo que ya está tirado en el mapa (loot, eventos) se va solo cuando se le acaba el tiempo.</p><div id="mErr" class="merr"></div>`, {
+      wide: true, okText: target === 'srv' ? '⬆️ Volver ahora' : '💾 Volver ahora',
+      validate: body => $$('[data-rel]:checked,[data-rm]:checked', body).length ? null : 'Marca al menos un archivo.'
+    });
+    if (!b) return;
+    const rels = $$('[data-rel]:checked', b).map(x => x.dataset.rel), rms = $$('[data-rm]:checked', b).map(x => x.dataset.rm);
+    const r = await withBusy(target === 'srv' ? 'Subiendo al servidor…' : 'Copiando…', () => window.dzapi.snapRestore(id, rels, rms));
+    if (!r.ok && r.conflicts) return info('⚠️ Alguien cambió el servidor', `<p>Estos archivos cambiaron en el servidor mientras revisabas, así que no subí nada:</p><ul>${r.conflicts.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><p>Vuelve a intentarlo.</p>`);
+    if (!r.ok) return info('Error', `<p>${esc(r.error)}</p>`);
+    DG.mis = null;
+    await info('✔ Listo', `<p>Volví ${r.uploaded.length} archivo(s) a como estaban en «${esc(P.name)}»${r.renamed && r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p>${target === 'srv' ? '<p><b>Reinicia el servidor</b> desde el panel de tu hosting.</p>' : '<p>Súbelos a tu servidor y reinícialo.</p>'}`);
+  }
+
+  // ---------- 2.3: Temporada (Navidad / normal) ----------
+  const SEASON_KEY = 'dzts-season';
+  const SEASON_RE = /xmas|christmas|santa|gift|candy_?cane|gingerbread|snowman|ornament|tinsel|garland|navidad|reindeer/i;
+  const SEASON_EV_RE = /christmas|xmas|santa|halloween|easter|navidad/i;
+  function loadSeason() { try { return Object.assign({ types: {}, events: {}, off: [] }, JSON.parse(localStorage.getItem(SEASON_KEY)) || {}); } catch (_) { return { types: {}, events: {}, off: [] }; } }
+  function lastTypes(files, order) {
+    const out = {};
+    for (const rel of order.types) {
+      if (!files[rel]) continue;
+      const t = files[rel], body = t.replace(/<!--[\s\S]*?-->/g, m => ' '.repeat(m.length));
+      for (const m of body.matchAll(/<type\s+name\s*=\s*"([^"]+)"\s*>[\s\S]*?<\/type>/gi)) {
+        const block = t.slice(m.index, m.index + m[0].length);
+        out[key(m[1])] = Object.assign(DIAG.typeFromBlock(block), { rel, block });
+      }
+    }
+    return out;
+  }
+  const setTypeTag = (block, tg, v) => block.replace(new RegExp(`(<${tg}>)\\s*[^<]*?\\s*(</${tg}>)`, 'i'), `$1${v}$2`);
+  async function openSeason() {
+    if (!hasSrvApi()) return info('Temporada', '<p>Esto funciona en la app de escritorio.</p>');
+    const mis = await getMission('🎄 Temporada');
+    if (!mis) return;
+    const files = DIAG.missionFiles(mis), order = DIAG.loadOrder(files['cfgeconomycore.xml']);
+    const TY = lastTypes(files, order), EV = readEvents(files, order);
+    const saved = loadSeason(), off = new Set((saved.off || []).map(key));
+    const rows = new Map(); // key → fila
+    const addType = (t, inc) => { if (rows.has('t:' + key(t.name))) return; const sv = saved.types[t.name] || saved.types[key(t.name)]; rows.set('t:' + key(t.name), { k: 't', name: t.name, t, inc, on: sv ? sv.nominal : (t.nominal > 0 ? t.nominal : 2), onMin: sv ? sv.min : (t.nominal > 0 ? t.min : 1) }); };
+    const addEv = (e, inc) => { if (rows.has('e:' + key(e.name))) return; rows.set('e:' + key(e.name), { k: 'e', name: e.name, e, inc }); };
+    for (const n of Object.keys(saved.types)) if (TY[key(n)]) addType(TY[key(n)], !off.has(key(n)));
+    for (const n of Object.keys(saved.events)) if (EV[key(n)]) addEv(EV[key(n)], !off.has(key(n)));
+    for (const t of Object.values(TY)) if (SEASON_RE.test(t.name)) addType(t, !off.has(key(t.name)));
+    // los de "SeasonalEvent" pueden ser de otra temporada (aniversario, Halloween): salen sin marcar
+    for (const t of Object.values(TY)) if (t.usage.some(u => key(u) === 'seasonalevent')) addType(t, Object.keys(saved.types).some(n => key(n) === key(t.name)) && !off.has(key(t.name)));
+    for (const e of Object.values(EV)) if (SEASON_EV_RE.test(e.name)) addEv(e, !off.has(key(e.name)));
+    const isOn = r => r.k === 't' ? r.t.nominal > 0 : r.e.active;
+    const incl = () => [...rows.values()].filter(r => r.inc);
+    let mode = incl().filter(isOn).length >= incl().length / 2 && incl().length ? 'off' : 'on';
+    const allNames = [...Object.values(TY).map(t => t.name), ...Object.values(EV).map(e => e.name)];
+    const rowHtml = (id, r) => `<div class="evrow ${r.inc ? '' : 'off'}" data-r="${esc(id)}" style="grid-template-columns:30px 1fr 150px 130px">
+      <input type="checkbox" data-inc ${r.inc ? 'checked' : ''} title="Incluir en la temporada">
+      <div class="nm"><b>${r.k === 'e' ? '🎪 ' : ''}${esc(r.name)}</b><span>${r.k === 'e' ? 'evento' : esc(r.t.category || 'item')} · ${esc(r.k === 'e' ? r.e.rel : r.t.rel)}</span></div>
+      <span class="small">Ahora: ${r.k === 'e' ? (r.e.active ? '🟢 prendido' : '⚫ apagado') : (r.t.nominal > 0 ? `🟢 ${r.t.nominal} en el mapa` : '⚫ 0 (no sale)')}</span>
+      ${r.k === 't' ? `<label class="small">Prendido: <input type="number" min="1" step="1" data-on value="${r.on}" style="width:60px"></label>` : '<span></span>'}
+    </div>`;
+    const b = await modal('🎄 Temporada (Navidad / normal)', `
+      <p class="small">Prende o apaga de un solo golpe los items y eventos de temporada. <b>Apagar</b> = nominal 0 (no salen más) y el evento apagado. <b>Prender</b> = vuelven con la cantidad de "Prendido".</p>
+      <div class="row" style="gap:16px;margin:6px 0"><label class="mcheck"><input type="radio" name="snMode" value="on" ${mode === 'on' ? 'checked' : ''}> 🎄 <b>Prender temporada</b></label><label class="mcheck"><input type="radio" name="snMode" value="off" ${mode === 'off' ? 'checked' : ''}> ⛔ <b>Apagar temporada</b> (volver a normal)</label></div>
+      <div class="row" style="gap:6px"><input id="seAdd" list="seList" placeholder="➕ Agregar otro item o evento (ej: ropa blanca de invierno)…" style="flex:1" spellcheck="false"><datalist id="seList">${allNames.slice(0, 6000).map(n => `<option value="${esc(n)}">`).join('')}</datalist><button id="seAddB">Agregar</button></div>
+      <div class="evlist" id="seRows" style="margin-top:8px"></div>
+      <div id="seSum" class="muted small" style="margin-top:6px"></div>
+      <p class="muted small">Lo que ya está tirado en el mapa no desaparece al apagar: se va cuando se le acaba el lifetime. El <b>frío del mod de invierno</b> no se controla aquí: para eso usa <b>Fotos de mi misión</b> y vuelve a la foto de antes del invierno.</p>
+      <div id="mErr" class="merr"></div>`, {
+      wide: true, okText: 'Revisar cambios',
+      onOpen: body => {
+        const draw = () => {
+          $('#seRows', body).innerHTML = rows.size ? [...rows].map(([id, r]) => rowHtml(id, r)).join('') : '<div class="evrow muted" style="grid-template-columns:1fr">No encontré items de temporada en tu misión. Agrégalos con el buscador de arriba.</div>';
+          const n = incl().length; $('#seSum', body).textContent = `${n} incluido(s): ${incl().filter(r => r.k === 't').length} item(s), ${incl().filter(r => r.k === 'e').length} evento(s).`;
+        };
+        const addOne = () => {
+          const v = key($('#seAdd', body).value.trim()); if (!v) return;
+          if (TY[v]) addType(TY[v], true); else if (EV[v]) addEv(EV[v], true); else { $('#mErr', body).textContent = 'No existe ese item o evento en tu misión.'; return; }
+          $('#mErr', body).textContent = ''; $('#seAdd', body).value = ''; draw();
+        };
+        body.onclick = e => { if (e.target.id === 'seAddB') addOne(); };
+        $('#seAdd', body).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); addOne(); } };
+        body.onchange = e => {
+          if (e.target.name === 'snMode') { mode = e.target.value; return; }
+          const rr = e.target.closest('[data-r]'); if (!rr) return;
+          const r = rows.get(rr.dataset.r);
+          if (e.target.dataset.inc !== undefined) { r.inc = e.target.checked; rr.classList.toggle('off', !r.inc); }
+          if (e.target.dataset.on !== undefined) { r.on = Math.max(1, Math.round(+e.target.value || 1)); r.onMin = Math.max(1, Math.ceil(r.on / 2)); }
+          draw();
+        };
+        draw();
+      },
+      validate: () => incl().length ? null : 'Incluye al menos un item o evento.'
+    });
+    if (!b) return;
+    // recordar la temporada para la próxima vez
+    const sv = { types: {}, events: {}, off: [...rows.values()].filter(r => !r.inc).map(r => r.name) };
+    for (const r of rows.values()) { if (r.k === 't') sv.types[r.name] = { nominal: r.on, min: Math.min(r.onMin, r.on) }; else sv.events[r.name] = true; }
+    try { localStorage.setItem(SEASON_KEY, JSON.stringify(sv)); } catch (_) { }
+    const T = Object.assign({}, files), changes = [];
+    for (const r of incl()) {
+      if (r.k === 't') {
+        const nom = mode === 'on' ? r.on : 0, mn = mode === 'on' ? Math.min(r.onMin, r.on) : 0;
+        let nb = setTypeTag(setTypeTag(r.t.block, 'nominal', nom), 'min', mn);
+        if (nb === r.t.block) continue;
+        T[r.t.rel] = T[r.t.rel].replace(r.t.block, nb);
+        const d = DIAG.lineDiff(r.t.block, nb);
+        changes.push({ rel: r.t.rel, head: `── ${r.name}: ${mode === 'on' ? `prender (${nom})` : 'apagar (0)'}`, del: d.del, add: d.add });
+      } else {
+        const want = mode === 'on';
+        if (r.e.active === want) continue;
+        const nb = setTag(r.e.block, 'active', want ? 1 : 0);
+        T[r.e.rel] = T[r.e.rel].replace(r.e.block, nb);
+        const d = DIAG.lineDiff(r.e.block, nb);
+        changes.push({ rel: r.e.rel, head: `── evento ${r.name}: ${want ? 'prender' : 'apagar'}`, del: d.del, add: d.add });
+      }
+    }
+    if (!changes.length) return info('Ya está así', `<p>Todo lo incluido ya está ${mode === 'on' ? 'prendido' : 'apagado'}. No hay nada que cambiar.</p>`);
+    await reviewAndSave(mis, files, T, changes, mode === 'on' ? '🎄 Revisa: prender temporada' : '⛔ Revisa: apagar temporada');
   }
 
   // Ayuda ❓ en lenguaje simple

@@ -218,6 +218,10 @@
       const worst = s.risks.some(r => r.sev === 'err') ? 'err' : 'warn';
       add({ sev: worst, group: 'Items que no van a salir', name: s.name, title: `${s.name}: ${worst === 'err' ? 'no va a salir nunca' : 'puede que casi no salga'}`, detail: `En ${s.rel}. ${s.risks.map(r => r.msg).join(' ')}`, fix: typeSpawnFix(s.name, files, order, { proto, map: mis.dir }) });
     }
+    // eventos que piden más loot del que cabe en el objeto
+    for (const x of eventLootIssues(files, order, protoCaps(mis.proto))) {
+      add({ sev: 'warn', group: 'Cajas que piden más loot del que cabe', name: x.child, title: `${x.ev} → ${x.child}: pide ${x.want} y caben ${x.cap}`, detail: `En ${x.rel}, el evento ${x.ev} le pide hasta ${x.want} cosas a ${x.child}, pero ese objeto solo tiene espacio para ${x.cap} (según mapgroupproto.xml). No rompe nada: sale con ${x.cap} y el log se llena de "Sum of container LootMax is lower". Viene así hasta en vanilla.`, fix: eventLootFix(x.ev, x.child, x.cap, files, order) });
+    }
     // resumen de lo que se revisó (para que se vea que de verdad leyó todo)
     const nTypes = Object.keys(seen).length, nEv = Object.keys(evDefs).length;
     const nPos = Object.values(spawns).reduce((a, x) => a + x.c, 0);
@@ -240,6 +244,8 @@
     { re: /No Shutdown message present/i, sev: 'info', group: 'Base de datos', title: () => 'El servidor no se apagó bien la última vez', detail: () => 'Se cerró sin guardar (crash o reinicio forzado). Puede perderse lo último que construyeron o guardaron los jugadores.' },
     { re: /SCRIPT\s+\(E\):\s*(?!Virtual Machine Exception)(.*)/i, sev: 'err', group: 'Errores de script', title: m => `Error de script: ${m[1].slice(0, 90)}`, detail: (m, l) => `Error en el código de un mod. ${l.trim().slice(0, 220)}` },
     { re: /NULL pointer to instance/i, sev: 'warn', group: 'Errores de script', title: () => 'NULL pointer en un script', detail: (m, l) => `Un mod intentó usar algo que no existe. ${l.trim().slice(0, 220)}` },
+    { re: /\(([^)]+)\)\s*::\s*Type:\s*(\S+)\s*::\s*!!!\s*Sum of container LootMax is lower than event child LootMax\s*\((\d+)\s*<\s*(\d+)\)/i, sev: 'warn', exact: true, group: 'Cajas que piden más loot del que cabe', title: m => `${m[1]} → ${m[2]}: pide más loot del que cabe`, detail: m => `El evento ${m[1]} le pide hasta ${m[4]} cosas a ${m[2]}, pero ese objeto solo tiene espacio para ${m[3]} (lo dice mapgroupproto.xml). No rompe nada: sale con ${m[3]} y el log se llena de avisos. Se arregla bajando el lootmax de ese modelo en el evento a ${m[3]}.`, name: 2, data: m => ({ ev: m[1], child: m[2], cap: +m[3] }), fixLoot: true },
+    { re: /\(([^)]+)\)\s*::\s*Type:\s*(\S+)\s*::\s*!!!\s*Wanting to spawn more loot than possible\s*\((\d+)\s*>\s*(\d+)\)/i, sev: 'warn', exact: true, group: 'Cajas que piden más loot del que cabe', title: m => `${m[1]} → ${m[2]}: pide más loot del que cabe`, detail: m => `El evento ${m[1]} quiso poner ${m[3]} cosas en ${m[2]}, pero solo caben ${m[4]}. No rompe nada, pero llena el log. Se arregla bajando el lootmax de ese modelo en el evento a ${m[4]}.`, name: 2, data: m => ({ ev: m[1], child: m[2], cap: +m[4] }), fixLoot: true },
     { re: /causing search overtime:\s*"([^"]+)"/i, sev: 'warn', exact: true, group: 'Items que no salen', title: m => `${m[1]}: el servidor no encuentra dónde ponerlo`, detail: m => `El servidor intenta poner ${m[1]} en el mapa y no encuentra ningún lugar que sirva (por su zona, tier o categoría), así que no sale, y gasta tiempo buscando una y otra vez. Lo más común: zona contaminada con tier (en vanilla esa zona nunca lleva tier), o una zona/tier que no existe junta en el mapa.`, name: 1, fixSpawn: true },
     { re: /Broken Weapon Config found!\s*(\S+)\s+has ammo in the chamberableFrom/i, sev: 'err', exact: true, group: 'Armas peligrosas', title: m => `${m[1]}: puede tumbar el servidor`, detail: m => `LBmaster avisa que el config del arma ${m[1]} está roto (pide una bala que no existe). Si sale con cargador puesto, el servidor se cae. Hasta que el autor del mod lo arregle, lo seguro es que no salga como loot (nominal 0) y quitarle el cargador en cfgspawnabletypes.`, name: 1, fixZero: true },
     { re: /\[CE\].*(?:error|failed(?!:\s*0\b)|invalid|unknown)/i, sev: 'warn', group: 'Economía (CE)', title: (m, l) => l.replace(/^[\s\d:.!]+/, '').slice(0, 100), detail: (m, l) => l.trim() },
@@ -294,7 +300,7 @@
         const m = l.match(r.re); if (!m) continue;
         const title = r.title(m, l);
         const k = r.group + '|' + (r.exact ? title : title.replace(/\d+/g, '#'));
-        if (!byKey[k]) byKey[k] = { sev: r.sev, group: r.group, title, detail: r.detail(m, l), count: 0, name: r.name ? m[r.name] : null, fixType: r.fixType, fixSpawn: r.fixSpawn, fixZero: r.fixZero, sample: l.trim() };
+        if (!byKey[k]) byKey[k] = { sev: r.sev, group: r.group, title, detail: r.detail(m, l), count: 0, name: r.name ? m[r.name] : null, fixType: r.fixType, fixSpawn: r.fixSpawn, fixZero: r.fixZero, fixLoot: r.fixLoot, data: r.data ? r.data(m) : null, sample: l.trim() };
         byKey[k].count++;
         break;
       }
@@ -479,6 +485,68 @@
     return { label: `Ponerle nominal 0 en ${f.rel}`, def: true, run: T => f.run(T, 'nominal0') };
   }
 
+  // ---------- lootmax de los modelos de un evento vs. el espacio del objeto ----------
+  // mapgroupproto: cuánto loot cabe en cada objeto = suma del lootmax de sus contenedores
+  function protoCaps(text) {
+    if (!text) return null;
+    const defC = +((String(text).match(/<default\s+name\s*=\s*"container"[^>]*lootmax\s*=\s*"(\d+)"/i) || [])[1] || 4);
+    const caps = {};
+    for (const g of String(text).matchAll(/<group\s+name\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/group>/gi)) {
+      let sum = 0, n = 0;
+      for (const c of g[2].matchAll(/<container\b([^>]*)>/gi)) { n++; const lm = c[1].match(/lootmax\s*=\s*"(\d+)"/i); sum += lm ? +lm[1] : defC; }
+      if (n) caps[key(g[1])] = sum;
+    }
+    return caps;
+  }
+  // el último archivo de eventos que define el evento es el que vale
+  function eventBlock(ev, files, order) {
+    const re = new RegExp(`<event\\s+name\\s*=\\s*"${reEsc(ev)}"\\s*>[\\s\\S]*?</event>`, 'i');
+    let hit = null;
+    for (const rel of order.events) if (files[rel]) { const m = files[rel].replace(/<!--[\s\S]*?-->/g, x => ' '.repeat(x.length)).match(re); if (m) hit = { rel, block: files[rel].slice(m.index, m.index + m[0].length) }; }
+    return hit;
+  }
+  const childAttr = (tag, a) => { const m = tag.match(new RegExp(`\\b${a}\\s*=\\s*"([^"]*)"`, 'i')); return m ? m[1] : null; };
+  function eventLootIssues(files, order, caps) {
+    const out = [];
+    if (!caps) return out;
+    const seen = new Set();
+    for (const rel of order.events) {
+      if (!files[rel]) continue;
+      for (const m of files[rel].replace(/<!--[\s\S]*?-->/g, '').matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) {
+        if (seen.has(key(m[1]))) continue;
+        const hit = eventBlock(m[1], files, order); if (!hit || hit.rel !== rel) continue;
+        seen.add(key(m[1]));
+        for (const c of hit.block.matchAll(/<child\s[^>]*\/>/gi)) {
+          const type = childAttr(c[0], 'type'), want = +childAttr(c[0], 'lootmax');
+          const cap = type ? caps[key(type)] : undefined;
+          if (cap != null && want > cap) out.push({ ev: m[1], child: type, want, cap, rel });
+        }
+      }
+    }
+    return out;
+  }
+  function eventLootFix(ev, child, cap, files, order) {
+    const hit = eventBlock(ev, files, order); if (!hit) return null;
+    const cre = new RegExp(`<child\\s[^>]*\\btype\\s*=\\s*"${reEsc(child)}"[^>]*/>`, 'i');
+    const ct = hit.block.match(cre); if (!ct) return null;
+    const want = +childAttr(ct[0], 'lootmax'), lmin = +childAttr(ct[0], 'lootmin') || 0;
+    if (!(want > cap)) return null;
+    const newMin = Math.min(lmin, Math.max(1, Math.ceil(cap / 2)));
+    return {
+      label: `Bajar lootmax de ${child} a ${cap}${newMin !== lmin ? ` (y lootmin a ${newMin})` : ''} en ${hit.rel}`, def: true, rel: hit.rel,
+      run: T => {
+        const cur = eventBlock(ev, T, order); if (!cur) return [];
+        const tag = cur.block.match(cre); if (!tag) return [];
+        let nt = tag[0].replace(/\blootmax\s*=\s*"[^"]*"/i, `lootmax="${cap}"`);
+        if (newMin !== lmin) nt = nt.replace(/\blootmin\s*=\s*"[^"]*"/i, `lootmin="${newMin}"`);
+        if (nt === tag[0]) return [];
+        const nb = cur.block.replace(tag[0], nt);
+        T[cur.rel] = T[cur.rel].replace(cur.block, nb);
+        return [{ rel: cur.rel, head: `── ${ev} → ${child}`, del: tag[0].trim() + '\n', add: nt.trim() + '\n' }];
+      }
+    };
+  }
+
   // revisa todos los types de mods (no el types.xml vanilla) con spawnRisk
   function missionSpawnIssues(files, order, ctx) {
     const out = [];
@@ -497,5 +565,5 @@
     return out;
   }
 
-  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, AREA_USAGES, BUILDING_USAGES };
+  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, AREA_USAGES, BUILDING_USAGES };
 })();

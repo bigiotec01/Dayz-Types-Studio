@@ -1,5 +1,16 @@
 # Cambios
 
+## 2.3.0 — volver atrás
+
+- **🕰️ Fotos de mi misión**: guarda una copia completa de tu misión (types, eventos, cfggameplay, clima, carpetas extra…) del servidor o de una carpeta, y **vuelve a ella** cuando quieras. Te enseña qué archivos cambian y puedes desmarcar los que no quieres.
+  - La persistencia (`storage_*`: bases, carros, jugadores) **nunca** se copia ni se toca.
+  - Antes de volver, guarda sola una foto de cómo está el servidor en ese momento (🛟), por si te arrepientes.
+  - **Cada subida guarda sola cómo estaban esos archivos antes** (⬆️), así se puede deshacer cualquier subida.
+  - Lo que agregaste después de la foto no se borra.
+- **🎄 Temporada (Navidad / normal)**: prende o apaga de un golpe los items y eventos de temporada (árbol, regalos, Santa, ropa de invierno…). Encuentra sola los de Navidad, puedes agregar cualquier otro y recuerda tu lista y cuántos salen cuando está prendida.
+- **📦 Cajas que piden más loot del que cabe**: detecta cuando un evento le pide a un objeto más loot del que le cabe según `mapgroupproto.xml` (por ejemplo las SupplyBox del avión, que vienen así en vanilla: piden 8 y caben 4). Aparece al revisar la misión y al leer los logs ("Sum of container LootMax is lower…", "Wanting to spawn more loot than possible"), y se arregla con un clic bajando el `lootmax` en `events.xml`.
+- La ventana de espera muestra cuántos archivos van al bajar la misión completa.
+
 ## 2.2.0 — que todo salga
 
 - **Detector "esto no va a salir"**: avisa en rojo cuando un item no tiene dónde salir, y lo arregla con un clic. Revisa:

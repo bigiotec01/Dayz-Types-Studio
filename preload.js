@@ -15,5 +15,11 @@ contextBridge.exposeInMainWorld('dzapi', {
   srvLogs: () => ipcRenderer.invoke('srv-logs'),
   srvLog: (name) => ipcRenderer.invoke('srv-log', name),
   pickLog: () => ipcRenderer.invoke('pick-log'),
+  snapList: () => ipcRenderer.invoke('snap-list'),
+  snapCreate: (src, name) => ipcRenderer.invoke('snap-create', src, name),
+  snapDelete: (id) => ipcRenderer.invoke('snap-delete', id),
+  snapPlan: (id, target) => ipcRenderer.invoke('snap-plan', id, target),
+  snapRestore: (id, rels, removes) => ipcRenderer.invoke('snap-restore', id, rels, removes),
+  onProgress: (cb) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (e, p) => cb(p)); },
   hasWebview: true
 });

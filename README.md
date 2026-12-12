@@ -24,9 +24,11 @@ Al abrirla te pregunta **¿Qué quieres hacer?**:
 - 🚗 **Poner un vehículo en el mapa**: lo eliges de la lista de tu servidor, te pregunta si ya tienes su type (si ya existe, no lo repite) y luego marcas dónde sale.
 - 🔫 **Agregar un arma nueva**: das el PBO y eliges dónde sale, qué tan rara es, con qué cargador y qué accesorios (mira, supresor…).
 - 🎚️ **Eventos de mi servidor**: prende o apaga eventos y cambia cuántos carros, helis o trenes quieres en el mapa.
+- 🕰️ **Fotos de mi misión**: guarda una copia de tu misión y vuelve a ella cuando quieras. Cada subida se puede deshacer. La persistencia nunca se toca.
+- 🎄 **Temporada (Navidad / normal)**: prende o apaga de un golpe los items y eventos de temporada.
 - 🩺 **Revisar mi servidor**
 
-La app **te avisa si un item no va a salir** (por ejemplo zona contaminada con tier, o una zona sin edificios en tu mapa) y lo arregla con un clic.
+La app **te avisa si un item no va a salir** (por ejemplo zona contaminada con tier, o una zona sin edificios en tu mapa) y cuando un evento le pide a una caja más loot del que le cabe, y lo arregla con un clic.
 
 Las pestañas de abajo están para quien quiere más control. Types, Spawnable y Persistencia aparecen al marcar **Modo avanzado**.
 
@@ -45,6 +47,8 @@ Cada **trabajo** (un mod, un evento, un paquete) se guarda aparte, para que no q
 <details>
 <summary>📸 Más capturas</summary>
 
+![Fotos de mi misión](docs/10-fotos.png)
+![Temporada](docs/11-temporada.png)
 ![Agregar un arma](docs/08-agregar-arma.png)
 ![Eventos de mi servidor](docs/09-eventos-servidor.png)
 ![Poner un vehículo](docs/07-poner-vehiculo.png)
@@ -69,6 +73,7 @@ Cada **trabajo** (un mod, un evento, un paquete) se guarda aparte, para que no q
 - **Nada se guarda sin que lo apruebes.** Siempre ves los cambios antes, y cada archivo que se reemplaza queda como `.bak`.
 - **Tu contraseña** se guarda cifrada con la protección de Windows (DPAPI) y solo se usa para conectarse a tu servidor.
 - Con **SFTP** todo va cifrado, y la app recuerda la *huella* de tu servidor: si cambia, no se conecta y te avisa.
+- Cada subida guarda una foto de cómo estaban los archivos antes, para poder deshacerla. Las fotos nunca incluyen ni tocan la persistencia (`storage_*`).
 - Antes de subir, la app revisa que nadie haya cambiado esos archivos en el servidor desde que se bajaron, así no se pisan cambios de otro admin.
 - Revisa que cada archivo llegue completo, al bajarlo y al subirlo.
 - La app no tiene telemetría ni manda datos a ningún lado. Solo se conecta a tu servidor y a iZurvive (el mapa).
