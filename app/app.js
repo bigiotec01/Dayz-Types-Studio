@@ -1779,6 +1779,12 @@
     for (const it of itemsArr()) if (it.kind === 'vehicle') cand[key(it.name)] = it.name;
     const list = Object.values(cand).sort((a, b) => a.localeCompare(b));
     const choice = {}; // nombre -> 'have' | 'new'
+    // ¿ya sale en el mapa? (evento Vehicle… que ya existe, con sus posiciones)
+    const posN = {};
+    for (const m of String(mis.eventspawns || '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) posN[key(m[1])] = (m[2].match(/<pos\b/gi) || []).length;
+    const evOf = {};
+    for (const e of Object.values(readEvents(files, order))) if (/^Vehicle/i.test(e.name)) for (const c of e.children) (evOf[key(c.type)] = evOf[key(c.type)] || []).push({ name: e.name, pos: posN[key(e.name)] || 0, nominal: e.nominal, active: e.active });
+    let mode = 'existing';
     const b = await modal('🚗 Poner un vehículo en el mapa', `
       <p><b>1.</b> ¿Qué vehículo? <span class="muted small">(de tu servidor y de tu trabajo)</span></p>
       <input id="pvSearch" placeholder="🔎 Buscar… (ej. cessna, sedan, truck)" spellcheck="false" style="width:100%">
@@ -1786,12 +1792,16 @@
       <label class="mlabel">¿No está en la lista? Escribe su classname exacto<input id="pvOther" spellcheck="false" placeholder="ej. Cessna182S_CAP"></label>
       <p style="margin-top:10px"><b>2.</b> ¿Ya tienes el type de ese vehículo?</p>
       <div id="pvTypes" class="muted small">Elige un vehículo arriba.</div>
-      <p style="margin-top:10px"><b>3.</b> ¿Cuántos y cómo se llama el evento?</p>
+      <div id="pvMode" hidden style="margin-top:10px"><p><b>3.</b> Ese vehículo <b>ya sale en el mapa</b>. ¿Qué quieres hacer?</p>
+        <label class="mcheck"><input type="radio" name="pvMode" value="existing" checked> 📍 <b>Solo cambiar cuántos salen</b> (usa las posiciones que ya tiene, no tienes que marcar nada)</label>
+        <label class="mcheck"><input type="radio" name="pvMode" value="new"> ➕ Crear un evento <b>nuevo</b> en otros lugares (tendrás que marcar las posiciones)</label></div>
+      <div id="pvNew">
+      <p style="margin-top:10px"><b>3.</b> ¿Cuántos y cómo se llama el evento nuevo?</p>
       <div class="mgrid">
         <label class="mlabel">¿Cuántos en el mapa a la vez?<input id="pvNom" type="number" min="1" step="1" value="1"></label>
         <label class="mlabel">Nombre del evento<input id="pvName" spellcheck="false"></label>
       </div>
-      <p class="muted small">Sale uno nuevo solo cuando uno se arruina o desaparece. Si eliges varios modelos, en cada posición sale uno al azar.</p>
+      <p class="muted small">Sale uno nuevo solo cuando uno se arruina o desaparece. Si eliges varios modelos, en cada posición sale uno al azar.</p></div>
       <div id="mErr" class="merr"></div>`, {
       okText: 'Seguir: marcar dónde sale', wide: true,
       onOpen: body => {
@@ -1801,21 +1811,29 @@
           $('#pvTypes', body).innerHTML = s.length ? s.map(n => {
             const w = where[key(n)];
             if (!choice[n]) choice[n] = w ? 'have' : 'new';
-            return `<div class="pvq">${w ? `✔ <b>${esc(n)}</b>: ya tienes su type en <code>${esc(w.file)}</code>.` : `🆕 <b>${esc(n)}</b>: no encontré su type en tu servidor.`}<br>
+            const ex = evOf[key(n)] || [];
+            return `<div class="pvq">${w ? `✔ <b>${esc(n)}</b>: ya tienes su type en <code>${esc(w.file)}</code>.` : `🆕 <b>${esc(n)}</b>: no encontré su type en tu servidor.`}
+              ${ex.length ? `<br>🗺️ Ya sale en el mapa con ${ex.map(x => `el evento <b>${esc(x.name)}</b> (${x.nominal} a la vez, ${x.pos} posiciones${x.active ? '' : ', apagado'})`).join(' y ')}.` : ''}<br>
               <select data-pt="${esc(n)}"><option value="have" ${choice[n] === 'have' ? 'selected' : ''}>${w ? 'Ya lo tengo: NO crear type (recomendado)' : 'Ya lo tengo en otro lado: no crear type'}</option><option value="new" ${choice[n] === 'new' ? 'selected' : ''}>${w ? 'Crear otro type (quedaría repetido)' : 'Crear su type (recomendado)'}</option></select></div>`;
           }).join('') : 'Elige un vehículo arriba.';
           const nm = $('#pvName', body);
           if (!nm.dataset.touched) nm.value = s.length === 1 ? 'Vehicle' + s[0].replace(/[^A-Za-z0-9_]/g, '') : (s.length ? 'VehicleNuevos' : '');
+          const hasEx = s.some(n => evOf[key(n)]);
+          $('#pvMode', body).hidden = !hasEx;
+          const useEx = hasEx && mode === 'existing';
+          $('#pvNew', body).hidden = useEx;
+          $('#mOk').textContent = useEx ? 'Seguir: cambiar cuántos salen' : 'Seguir: marcar dónde sale';
         };
         $('#pvSearch', body).oninput = e => { const q = key(e.target.value.trim()); $$('[data-row]', body).forEach(r => { r.style.display = !q || r.dataset.row.includes(q) ? '' : 'none'; }); };
         $('#pvName', body).oninput = e => { e.target.dataset.touched = 1; };
         $('#pvOther', body).oninput = draw;
-        body.onchange = e => { if (e.target.dataset.pt) { choice[e.target.dataset.pt] = e.target.value; return; } if (e.target.dataset.pv !== undefined) draw(); };
+        body.onchange = e => { if (e.target.name === 'pvMode') { mode = e.target.value; draw(); return; } if (e.target.dataset.pt) { choice[e.target.dataset.pt] = e.target.value; return; } if (e.target.dataset.pv !== undefined) draw(); };
         body._sel = sel;
       },
       validate: body => {
         const s = body._sel();
         if (!s.length) return 'Elige al menos un vehículo.';
+        if (s.some(n => evOf[key(n)]) && mode === 'existing') return null;
         let nm = $('#pvName', body).value.trim();
         if (!/^[A-Za-z0-9_]+$/.test(nm)) return 'Nombre de evento inválido (solo letras, números y _).';
         if (!/^Vehicle/.test(nm)) { nm = 'Vehicle' + nm; $('#pvName', body).value = nm; }
@@ -1824,6 +1842,11 @@
       }
     });
     if (!b) return;
+    if (b._sel().some(n => evOf[key(n)]) && mode === 'existing') {
+      // solo cambiar cuántos: abrir el editor de eventos del servidor con ese evento
+      const evs = [...new Set(b._sel().flatMap(n => (evOf[key(n)] || []).map(x => x.name)))];
+      return openServerEvents({ mis, q: evs.length === 1 ? evs[0] : b._sel().find(n => evOf[key(n)]) });
+    }
     const sel = b._sel(), nom = Math.round(+$('#pvNom', b).value), name = $('#pvName', b).value.trim();
     const created = [], kept = [];
     for (const n of sel) {
@@ -1911,9 +1934,9 @@
     if (ed.active !== ev.active) b = setTag(b, 'active', ed.active ? 1 : 0);
     return { block: b, notes };
   }
-  async function openServerEvents() {
+  async function openServerEvents(opts = {}) {
     if (!hasSrvApi()) return info('Eventos de mi servidor', '<p>Esto funciona en la app de escritorio.</p>');
-    const mis = await getMission('🎚️ Eventos de mi servidor');
+    const mis = opts.mis || await getMission('🎚️ Eventos de mi servidor');
     if (!mis) return;
     const files = DIAG.missionFiles(mis), order = DIAG.loadOrder(files['cfgeconomycore.xml']);
     const evs = readEvents(files, order);
@@ -1922,7 +1945,7 @@
     const pos = {};
     for (const m of String(mis.eventspawns || '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) pos[key(m[1])] = (m[2].match(/<pos\b/gi) || []).length;
     const E = {}; for (const e of list) E[key(e.name)] = { active: e.active, nominal: e.nominal, min: e.min, max: e.max };
-    let filt = 'veh', q = '';
+    let filt = opts.q ? 'all' : 'veh', q = opts.q || '';
     const usesPos = e => e.position === 'fixed' && !/^(Animal|Ambient|Infected|Trajectory)/i.test(e.name);
     const changed = e => { const x = E[key(e.name)]; return x.active !== e.active || x.nominal !== e.nominal || x.min !== e.min || x.max !== e.max; };
     const posTxt = e => {
@@ -1950,8 +1973,8 @@
       <p class="small">Prende o apaga eventos y cambia <b>cuántos</b> quieres en el mapa a la vez. Nada se guarda hasta que revises los cambios.</p>
       <div class="evtools">
         ${EV_GROUPS.filter(g => counts[g[0]]).map(g => `<span class="chip ${g[0] === filt ? 'on' : ''}" data-flt="${g[0]}">${g[1]} <span class="muted small">${counts[g[0]]}</span></span>`).join('')}
-        <span class="chip" data-flt="all">Todos</span>
-        <input id="evQ" placeholder="🔎 Buscar…" spellcheck="false" style="flex:1;min-width:140px">
+        <span class="chip ${filt === 'all' ? 'on' : ''}" data-flt="all">Todos</span>
+        <input id="evQ" placeholder="🔎 Buscar…" spellcheck="false" style="flex:1;min-width:140px" value="${esc(q)}">
       </div>
       <div class="evlist" id="evList"></div>
       <div id="evSum" class="muted small" style="margin-top:6px"></div>

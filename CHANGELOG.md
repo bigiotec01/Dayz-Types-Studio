@@ -1,5 +1,9 @@
 # Cambios
 
+## 2.3.1
+
+- **Poner un vehículo en el mapa**: si el vehículo **ya sale en el mapa** (por ejemplo los carros vanilla), la app te lo dice (evento, cuántos y cuántas posiciones tiene) y te pregunta qué quieres. **Solo cambiar cuántos salen** abre el editor de eventos con ese evento, y no te pide posiciones. **Crear un evento nuevo en otros lugares** es lo de antes, con posiciones nuevas.
+
 ## 2.3.0 — volver atrás
 
 - **🕰️ Fotos de mi misión**: guarda una copia completa de tu misión (types, eventos, cfggameplay, clima, carpetas extra…) del servidor o de una carpeta, y **vuelve a ella** cuando quieras. Te enseña qué archivos cambian y puedes desmarcar los que no quieres.
