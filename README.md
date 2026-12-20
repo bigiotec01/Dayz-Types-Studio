@@ -26,6 +26,9 @@ Al abrirla te pregunta **¿Qué quieres hacer?**:
 - 🎚️ **Eventos de mi servidor**: prende o apaga eventos y cambia cuántos carros, helis o trenes quieres en el mapa.
 - 🕰️ **Fotos de mi misión**: guarda una copia de tu misión y vuelve a ella cuando quieras. Cada subida se puede deshacer. La persistencia nunca se toca.
 - 🎄 **Temporada (Navidad / normal)**: prende o apaga de un golpe los items y eventos de temporada.
+
+En **7. Servidor → 🧰 Más herramientas**:
+- 🔍 Buscar un item en toda la misión · 🤖 Revisar los loadouts de los bots de Expansion · 🧾 Leer el log de admin (.ADM) · ⚖️ Comparar tu economía con vanilla · ⏱️ Vigilar el servidor (avisa de errores nuevos, crashes y reinicios).
 - 🩺 **Revisar mi servidor**
 
 La app **te avisa si un item no va a salir** (por ejemplo zona contaminada con tier, o una zona sin edificios en tu mapa) y cuando un evento le pide a una caja más loot del que le cabe, y lo arregla con un clic.
@@ -47,6 +50,8 @@ Cada **trabajo** (un mod, un evento, un paquete) se guarda aparte, para que no q
 <details>
 <summary>📸 Más capturas</summary>
 
+![Log de admin](docs/12-log-admin.png)
+![Comparar con vanilla](docs/13-comparar-vanilla.png)
 ![Fotos de mi misión](docs/10-fotos.png)
 ![Temporada](docs/11-temporada.png)
 ![Agregar un arma](docs/08-agregar-arma.png)

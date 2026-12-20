@@ -1,5 +1,22 @@
 # Cambios
 
+## 2.4.0: más herramientas en Servidor
+
+Nuevo en la pestaña **7. Servidor**, sección "🧰 Más herramientas":
+- **🔍 Buscar un item en mi misión**: escribes el classname y te dice dónde está su type (y si está repetido, cuál vale), con qué cantidades, zonas y tiers, si tiene spawnable, en qué otros objetos sale puesto, en qué presets y en qué eventos. También avisa si así no va a salir.
+- **🤖 Revisar los bots de Expansion**: lee los loadouts de los bots (`profiles/ExpansionMod/Loadouts`, del servidor o de tu PC) y te dice:
+  - si llevan **armas peligrosas** (las que el log de LBmaster marca se agregan solas a la lista);
+  - qué loadouts están **rotos** (con la línea exacta);
+  - qué clases no tienen type en tu misión (nombres mal escritos).
+- **🧾 Leer el log de admin (.ADM)**:
+  - jugadores, conexiones y muertes PvP (quién, a quién, con qué y a cuántos metros);
+  - muertes a **más de 600 m** y otras muertes (zombis, hambre…);
+  - **desarmes de bases**.
+- **⚖️ Comparar con vanilla**: compara tus types con el `types.xml` original de Bohemia (se baja de GitHub). Te muestra qué cambiaste, qué items son de mods, qué vanilla no tienes y cuánto loot hay por categoría comparado con vanilla.
+- **⏱️ Vigilar el servidor**: mientras la app está abierta, revisa el log cada 5 minutos y te avisa con una notificación de Windows de errores nuevos, crashes y reinicios.
+- **Revisar misión** ahora también revisa `cfggameplay.json`, `cfgeffectarea.json`, `cfgundergroundtriggers.json` y los .json que usa cfggameplay. Si alguno tiene un error de formato (el servidor lo ignoraría completo), te dice la línea exacta y qué es: coma de más, comentario, comillas…
+- La misión que se baja del servidor ahora incluye esos .json (solo para revisar).
+
 ## 2.3.2
 
 - **Arreglar lo marcado**: ya no dice "Marca al menos un arreglo" cuando sí marcaste. Antes, si lo marcado ya estaba arreglado en tu misión (por ejemplo la G36 a la que ya le quitaste el tier, porque el log viejo la sigue mencionando), no había nada que cambiar y salía ese mensaje confuso. Ahora la app prueba cada arreglo antes de enseñarlo:

@@ -218,6 +218,12 @@
       const worst = s.risks.some(r => r.sev === 'err') ? 'err' : 'warn';
       add({ sev: worst, group: 'Items que no van a salir', name: s.name, title: `${s.name}: ${worst === 'err' ? 'no va a salir nunca' : 'puede que casi no salga'}`, detail: `En ${s.rel}. ${s.risks.map(r => r.msg).join(' ')}`, fix: typeSpawnFix(s.name, files, order, { proto, map: mis.dir }) });
     }
+    // .json con errores de formato: DayZ los ignora completos
+    for (const [name, text] of Object.entries(mis.jsonFiles || {})) {
+      const e = jsonCheck(name, text);
+      if (e) add({ sev: 'err', group: 'Archivos JSON con errores', title: `${name}: tiene un error de formato${e.line ? ` en la línea ${e.line}` : ''}`, detail: `El servidor ignora ${name} COMPLETO cuando tiene un error de formato, y usa los valores de fábrica. ${e.hint}${e.near ? '\n' + e.near : ''}` });
+    }
+    if (mis.jsonFiles && mis.jsonFiles['cfggameplay.json'] && !jsonCheck('cfggameplay.json', mis.jsonFiles['cfggameplay.json']) && !/"version"\s*:/.test(mis.jsonFiles['cfggameplay.json'])) add({ sev: 'warn', group: 'Archivos JSON con errores', title: 'cfggameplay.json: no tiene "version"', detail: 'Sin "version" el juego puede no cargarlo bien. Debe tener "version": 123 (o la que traiga el de vanilla).' });
     // eventos que piden más loot del que cabe en el objeto
     for (const x of eventLootIssues(files, order, protoCaps(mis.proto))) {
       add({ sev: 'warn', group: 'Cajas que piden más loot del que cabe', name: x.child, title: `${x.ev} → ${x.child}: pide ${x.want} y caben ${x.cap}`, detail: `En ${x.rel}, el evento ${x.ev} le pide hasta ${x.want} cosas a ${x.child}, pero ese objeto solo tiene espacio para ${x.cap} (según mapgroupproto.xml). No rompe nada: sale con ${x.cap} y el log se llena de "Sum of container LootMax is lower". Viene así hasta en vanilla.`, fix: eventLootFix(x.ev, x.child, x.cap, files, order) });
@@ -225,7 +231,7 @@
     // resumen de lo que se revisó (para que se vea que de verdad leyó todo)
     const nTypes = Object.keys(seen).length, nEv = Object.keys(evDefs).length;
     const nPos = Object.values(spawns).reduce((a, x) => a + x.c, 0);
-    const stats = [`${Object.keys(files).length} archivos`, `${order.types.length} archivos de types (${nTypes} items)`, `${nEv} eventos`, `${nPos} posiciones`, proto ? `${proto.groups} edificios (mapgroupproto)` : 'sin mapgroupproto.xml'];
+    const stats = [`${Object.keys(files).length} archivos`, `${order.types.length} archivos de types (${nTypes} items)`, `${nEv} eventos`, `${nPos} posiciones`, proto ? `${proto.groups} edificios (mapgroupproto)` : 'sin mapgroupproto.xml', `${Object.keys(mis.jsonFiles || {}).length} archivos .json`];
     if (!nTypes) add({ sev: 'err', group: 'Archivos que faltan', title: 'No encontré ningún type', detail: 'No pude leer ningún archivo de types (ni db/types.xml). La revisión no sirve así: revisa que la carpeta de la misión sea la correcta.' });
     return { issues, files, order, stats, proto };
   }
@@ -565,5 +571,173 @@
     return out;
   }
 
-  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, AREA_USAGES, BUILDING_USAGES };
+  // ---------- 2.4: JSON de la misión (cfggameplay y compañía) ----------
+  // DayZ ignora el archivo COMPLETO si tiene un error de formato (una coma de más, una comilla…)
+  // validador JSON propio: dice EXACTAMENTE dónde está el error y qué es (V8 no siempre da la posición)
+  function jsonLocate(t) {
+    let i = 0;
+    const ws = () => { while (i < t.length && /\s/.test(t[i])) i++; };
+    const fail = (why) => { throw { pos: Math.min(i, t.length), why: i >= t.length && why !== 'quote' ? 'end' : why }; };
+    const str = () => { i++; while (i < t.length && t[i] !== '"') { if (t[i] === '\\') i++; else if (t[i] === '\n') fail('quote'); i++; } if (t[i] !== '"') fail('quote'); i++; };
+    const val = () => {
+      ws();
+      if (t[i] === '/' ) fail('comment');
+      const c = t[i];
+      if (c === '{') { i++; ws(); if (t[i] === '}') { i++; return; } for (;;) { ws(); if (t[i] === '/') fail('comment'); if (t[i] !== '"') fail(t[i] === '}' ? 'trailing' : 'key'); str(); ws(); if (t[i] !== ':') fail('colon'); i++; val(); ws(); if (t[i] === ',') { i++; ws(); if (t[i] === '}') fail('trailing'); continue; } if (t[i] === '}') { i++; return; } if (t[i] === '/') fail('comment'); fail('comma'); } }
+      if (c === '[') { i++; ws(); if (t[i] === ']') { i++; return; } for (;;) { val(); ws(); if (t[i] === ',') { i++; ws(); if (t[i] === ']') fail('trailing'); continue; } if (t[i] === ']') { i++; return; } if (t[i] === '/') fail('comment'); fail('comma'); } }
+      if (c === '"') return str();
+      const m = t.slice(i).match(/^(-?\d+(\.\d+)?([eE][+-]?\d+)?|true|false|null)/);
+      if (m) { i += m[0].length; return; }
+      fail(i >= t.length ? 'end' : 'value');
+    };
+    try { val(); ws(); if (i < t.length) fail(t[i] === '/' ? 'comment' : 'extra'); return null; } catch (e) { if (e && e.why) return e; return { pos: i, why: 'value' }; }
+  }
+  const JSON_HINT = {
+    trailing: 'Hay una coma de más antes de cerrar } o ]. Bórrala.',
+    comment: 'Los comentarios (// o /* */) no se permiten en JSON. Bórralos.',
+    comma: 'Falta una coma entre dos valores (al final de la línea anterior), o sobra algo.',
+    key: 'Se esperaba un nombre entre comillas ("nombre": valor).',
+    colon: 'Falta los dos puntos ":" entre el nombre y el valor.',
+    quote: 'Hay un texto sin cerrar las comillas.',
+    end: 'El archivo se corta: falta cerrar alguna } o ].',
+    extra: 'Hay algo de más después de la última }.',
+    value: 'Hay un valor que no es válido (texto sin comillas, coma doble…).',
+  };
+  function jsonCheck(name, text) {
+    if (text == null) return null;
+    const t = String(text).replace(/^\uFEFF/, '');
+    try { JSON.parse(t); return null; } catch (e) {
+      const loc = jsonLocate(t) || { pos: 0, why: 'value' };
+      const before = t.slice(0, loc.pos).split('\n'), line = before.length, col = before[before.length - 1].length + 1;
+      const lines = t.split('\n');
+      const near = lines.slice(Math.max(0, line - 3), line).map((l, k) => `${Math.max(1, line - 2) + k}: ${l}`).join('\n');
+      return { name, line, col, near, hint: JSON_HINT[loc.why] || JSON_HINT.value, why: loc.why, raw: String(e.message || e) };
+    }
+  }
+
+  // ---------- 2.4: log de admin (.ADM) ----------
+  function analyzeAdm(text) {
+    const R = { players: {}, kills: [], deaths: [], builds: [], online: 0, lines: 0, days: new Set() };
+    const P = n => R.players[n] = R.players[n] || { name: n, conn: 0, kills: 0, deaths: 0, pvpDeaths: 0, builds: 0, dismantles: 0, lastSeen: '' };
+    for (const raw of String(text).split(/\r?\n/)) {
+      const m = raw.match(/^(\d\d:\d\d:\d\d)\s*\|\s*(.*)$/); if (!m) { const d = raw.match(/AdminLog started on (\S+)/); if (d) R.days.add(d[1]); continue; }
+      const t = m[1], l = m[2]; R.lines++;
+      let x;
+      const pl = l.match(/^Player "([^"]+)"/); if (pl) P(pl[1]).lastSeen = t;
+      if ((x = l.match(/^##### PlayerList log: (\d+) player/))) { R.online = Math.max(R.online, +x[1]); continue; }
+      if ((x = l.match(/^Player "([^"]+)"\s*(?:\([^)]*\))?\s*is connected/))) { P(x[1]).conn++; continue; }
+      if ((x = l.match(/^Player "([^"]+)" \(DEAD\).*?killed by Player "([^"]+)".*?with (.+?) from ([\d.]+) meters/))) {
+        const k = { t, victim: x[1], killer: x[2], weapon: x[3], dist: +x[4] };
+        R.kills.push(k); P(k.killer).kills++; P(k.victim).deaths++; P(k.victim).pvpDeaths++; continue;
+      }
+      if ((x = l.match(/^Player "([^"]+)" \(DEAD\).*?killed by Player "([^"]+)"(?:.*?with (.+?))?\s*$/))) {
+        const k = { t, victim: x[1], killer: x[2], weapon: x[3] || '?', dist: null };
+        R.kills.push(k); P(k.killer).kills++; P(k.victim).deaths++; P(k.victim).pvpDeaths++; continue;
+      }
+      if ((x = l.match(/^Player "([^"]+)" \(DEAD\).*?killed by (\S+)/))) { R.deaths.push({ t, victim: x[1], cause: /^Zmb|Infected/i.test(x[2]) ? 'zombi' : /^Animal/i.test(x[2]) ? 'animal' : x[2] }); P(x[1]).deaths++; continue; }
+      if ((x = l.match(/^Player "([^"]+)" \(DEAD\).*?(committed suicide|bled out|died)/))) { R.deaths.push({ t, victim: x[1], cause: x[2] === 'committed suicide' ? 'suicidio' : x[2] === 'bled out' ? 'desangrado' : 'murió (hambre, sed, caída…)' }); P(x[1]).deaths++; continue; }
+      if ((x = l.match(/^Player "([^"]+)".*?\)\s+(placed|built|dismantled|folded|packed)\s+(.+?)(?:\s+with\s+(.+?))?\s*$/i))) {
+        const kind = x[2].toLowerCase(), b = { t, who: x[1], kind, what: x[3].replace(/\s+on\s+.*$|\s+from\s+.*$/i, ''), on: (x[3].match(/(?:on|from)\s+(.+)$/i) || [])[1] || '', tool: x[4] || '' };
+        R.builds.push(b);
+        if (kind === 'dismantled') P(x[1]).dismantles++; else P(x[1]).builds++;
+      }
+    }
+    R.suspicious = R.kills.filter(k => k.dist != null && k.dist > 600);
+    return R;
+  }
+
+  // ---------- 2.4: loadouts de los bots de Expansion ----------
+  // busca cada "ClassName" del JSON (con su ruta) y avisa de armas peligrosas o clases sin type
+  function loadoutCheck(files, ctx = {}) {
+    const danger = new Set((ctx.danger || []).map(key)), known = ctx.known || null;
+    const out = { files: 0, items: 0, bad: [], danger: [], unknown: {}, ok: [] };
+    for (const [name, text] of Object.entries(files || {})) {
+      out.files++;
+      let j; try { j = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { const jc = jsonCheck(name, text); out.bad.push(jc || { name, hint: String(e.message) }); continue; }
+      const walk = (o, p) => {
+        if (Array.isArray(o)) { o.forEach((v, i) => walk(v, `${p}[${i}]`)); return; }
+        if (!o || typeof o !== 'object') return;
+        const cn = typeof o.ClassName === 'string' ? o.ClassName : null;
+        if (cn) {
+          out.items++;
+          const chance = o.Chance != null ? +o.Chance : null;
+          if (danger.has(key(cn))) out.danger.push({ file: name, cls: cn, path: p || '(raíz)', chance });
+          else if (known && !known(cn)) (out.unknown[cn] = out.unknown[cn] || new Set()).add(name);
+        }
+        for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object') walk(v, p ? `${p} › ${k}` : k);
+      };
+      walk(j, '');
+      out.ok.push(name);
+    }
+    out.unknown = Object.entries(out.unknown).map(([cls, s]) => ({ cls, files: [...s] })).sort((a, b) => a.cls.localeCompare(b.cls));
+    return out;
+  }
+
+  // ---------- 2.4: comparar con vanilla ----------
+  function typesMap(text) {
+    const out = {};
+    for (const m of String(text || '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<type\s+name\s*=\s*"([^"]+)"\s*>[\s\S]*?<\/type>/gi)) {
+      const t = typeFromBlock(m[0]);
+      const g = tg => { const x = m[0].match(new RegExp(`<${tg}>\\s*([^<]*)</${tg}>`, 'i')); return x ? +x[1] : null; };
+      t.lifetime = g('lifetime'); t.restock = g('restock'); t.quantmin = g('quantmin'); t.quantmax = g('quantmax');
+      out[key(t.name)] = t;
+    }
+    return out;
+  }
+  function compareVanilla(mine, van) {
+    // mine: { key: {…type, rel} } (el que vale de tu misión); van: typesMap del vanilla
+    const changed = [], added = [], removed = [], same = [];
+    const set = a => [...(a || [])].map(key).sort().join(',');
+    for (const [k, t] of Object.entries(mine)) {
+      const v = van[k];
+      if (!v) { added.push(t); continue; }
+      const d = [];
+      for (const f of ['nominal', 'min', 'lifetime', 'restock']) if (v[f] != null && t[f] != null && +v[f] !== +t[f]) d.push({ f, a: v[f], b: t[f] });
+      if (key(v.category || '') !== key(t.category || '')) d.push({ f: 'category', a: v.category || '—', b: t.category || '—' });
+      for (const f of ['usage', 'value', 'tag']) if (set(v[f]) !== set(t[f])) d.push({ f, a: (v[f] || []).join(', ') || '—', b: (t[f] || []).join(', ') || '—' });
+      (d.length ? changed : same).push(Object.assign({ diffs: d }, t));
+    }
+    for (const [k, v] of Object.entries(van)) if (!mine[k]) removed.push(v);
+    // totales por categoría (cuántos en el mapa)
+    const cats = {};
+    const addCat = (c, side, n) => { c = c || 'sin categoría'; cats[c] = cats[c] || { cat: c, van: 0, mine: 0 }; cats[c][side] += n; };
+    for (const v of Object.values(van)) addCat(v.category, 'van', +v.nominal || 0);
+    for (const t of Object.values(mine)) addCat(t.category, 'mine', +t.nominal || 0);
+    return { changed, added, removed, same: same.length, cats: Object.values(cats).sort((a, b) => b.mine - a.mine) };
+  }
+
+  // ---------- 2.4: buscar un item en toda la misión ----------
+  function findItem(q, files, order) {
+    const k = key(q), R = { types: [], spawn: [], events: [], presets: [], limitsUse: [] };
+    if (!k) return R;
+    const strip = t => String(t || '').replace(/<!--[\s\S]*?-->/g, m => ' '.repeat(m.length));
+    for (const rel of order.types) {
+      const t = files[rel]; if (!t) continue;
+      for (const m of strip(t).matchAll(/<type\s+name\s*=\s*"([^"]+)"\s*>[\s\S]*?<\/type>/gi)) if (key(m[1]) === k) R.types.push(Object.assign(typeFromBlock(t.slice(m.index, m.index + m[0].length)), { rel }));
+    }
+    for (const rel of order.spawnabletypes) {
+      const t = files[rel]; if (!t) continue;
+      for (const m of strip(t).matchAll(/<type\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/type>/gi)) {
+        const own = key(m[1]) === k;
+        const inside = [...m[2].matchAll(/<item\s([^>]*)>/gi)].map(x => [x[0], (x[1].match(/name\s*=\s*"([^"]+)"/i) || [])[1] || '', (x[1].match(/chance\s*=\s*"([^"]*)"/i) || [])[1]]).filter(x => key(x[1]) === k);
+        const presetRef = [...m[2].matchAll(/<(attachments|cargo)\s+preset\s*=\s*"([^"]+)"/gi)].map(x => x[2]);
+        if (own) R.spawn.push({ rel, owner: m[1], role: 'su propio spawnable', presets: presetRef });
+        else if (inside.length) R.spawn.push({ rel, owner: m[1], role: `sale puesto/dentro de ${m[1]}`, chance: inside[0][2] });
+      }
+    }
+    for (const rel of order.events) {
+      const t = files[rel]; if (!t) continue;
+      for (const m of strip(t).matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) {
+        const c = [...m[2].matchAll(/<child\s([^>]*)\/>/gi)].find(x => key((x[1].match(/type\s*=\s*"([^"]+)"/i) || [])[1] || '') === k);
+        if (c || key(m[1]) === k) R.events.push({ rel, name: m[1], active: !/<active>\s*0\s*</i.test(m[2]), nominal: +((m[2].match(/<nominal>\s*(\d+)/i) || [])[1] || 0), child: c ? c[1].trim() : '' });
+      }
+    }
+    for (const rel of ['cfgrandompresets.xml']) {
+      const t = files[rel]; if (!t) continue;
+      for (const m of strip(t).matchAll(/<(cargo|attachments)\s+[^>]*name\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi)) if ([...m[3].matchAll(/<item\s+name\s*=\s*"([^"]+)"/gi)].some(x => key(x[1]) === k)) R.presets.push({ rel, preset: m[2], kind: m[1] });
+    }
+    return R;
+  }
+
+  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, AREA_USAGES, BUILDING_USAGES };
 })();

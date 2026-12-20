@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.3</small></div>
+  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.4</small></div>
   <nav id="tabs">
     <button data-tab="home" class="active">🏠 Inicio</button>
     <button data-tab="import">1. Importar</button>
@@ -238,6 +238,18 @@
       <button id="dMisPc">📁 Revisar misión de mi PC</button>
       <button id="dLogPc">📁 Abrir logs de mi PC</button>
     </div>
+    <h3 style="margin-top:14px">🧰 Más herramientas</h3>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button id="tFind">🔍 Buscar un item en mi misión</button>
+      <button id="tBots">🤖 Revisar los bots de Expansion</button>
+      <button id="tAdm">🧾 Leer el log de admin (.ADM)</button>
+      <button id="tVan">⚖️ Comparar con vanilla</button>
+    </div>
+    <div class="row" style="gap:8px;align-items:center;margin-top:8px">
+      <label class="mcheck"><input type="checkbox" id="tWatch"> ⏱️ <b>Vigilar el servidor</b> mientras la app está abierta: revisa el log cada 5 minutos y te avisa de errores nuevos, crashes y reinicios</label>
+    </div>
+    <div id="watchSt" class="muted small"></div>
+    <p class="muted small">El <b>cfggameplay.json</b> y los .json que usa se revisan solos en <b>Revisar misión</b>: si tienen un error de formato, el servidor los ignora completos.</p>
     <div id="diagOut"></div>
   </div>
 </section>

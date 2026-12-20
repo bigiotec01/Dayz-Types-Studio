@@ -1732,10 +1732,11 @@
     const mine = myNames();
     const watch = [...Object.values(S.items).map(i => i.name), ...(S.events || []).map(e => e.name)];
     const res = DIAG.analyzeLog(lg.text, { watch, mine: n => mine.has(key(n)) });
+    addDanger(res.issues.filter(i => i.fixZero && i.name).map(i => i.name));
     if (DG.res) for (const i of res.issues) {
       if (!i.name) continue;
       if (i.fixSpawn) { i.fix = DIAG.typeSpawnFix(i.name, DG.res.files, DG.res.order, { proto: DG.res.proto, map: DG.mis && DG.mis.dir }); if (i.fix) i.fix.def = i.sev === 'err' || i.fix.rel !== 'db/types.xml'; continue; } // los vanilla con pocos avisos no vienen marcados
-      if (i.fixZero) { i.fix = DIAG.typeNominalZeroFix(i.name, DG.res.files, DG.res.order); continue; }
+      if (i.fixZero) { addDanger([i.name]); i.fix = DIAG.typeNominalZeroFix(i.name, DG.res.files, DG.res.order); continue; }
       if (i.fixLoot && i.data) { i.fix = DIAG.eventLootFix(i.data.ev, i.data.child, i.data.cap, DG.res.files, DG.res.order); if (!i.fix && DIAG.eventBlock(i.data.ev, DG.res.files, DG.res.order)) i.detail += ' ✔ En tu misión ya está bajado: el aviso se va después del próximo reinicio.'; continue; }
       if (!i.fixType) continue;
       const f = DIAG.typeRemovalFix(i.name, DG.res.files, DG.res.order);
@@ -2377,6 +2378,200 @@
     if (!changes.length) return info('Ya está así', `<p>Todo lo incluido ya está ${mode === 'on' ? 'prendido' : 'apagado'}. No hay nada que cambiar.</p>`);
     await reviewAndSave(mis, files, T, changes, mode === 'on' ? '🎄 Revisa: prender temporada' : '⛔ Revisa: apagar temporada');
   }
+
+  // ---------- 2.4: herramientas de la pestaña Servidor ----------
+  async function toolMission(purpose) {
+    if (DG.mis && DG.res) return { mis: DG.mis, files: DG.res.files, order: DG.res.order };
+    const mis = await getMission(purpose);
+    if (!mis) return null;
+    DG.mis = mis; noteMission(mis);
+    DG.res = DIAG.analyzeMission(mis, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) });
+    return { mis, files: DG.res.files, order: DG.res.order };
+  }
+  const nf = n => (+n || 0).toLocaleString('es');
+  const table = (head, rows) => `<div class="tblw"><table class="tbl"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+
+  // 🔍 buscar un item en toda la misión
+  async function toolFind() {
+    if (!hasSrvApi()) return info('Buscar', '<p>Esto funciona en la app de escritorio.</p>');
+    const M = await toolMission('🔍 Buscar un item en mi misión');
+    if (!M) return;
+    const names = new Set();
+    for (const rel of M.order.types) for (const m of String(M.files[rel] || '').matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) names.add(m[1]);
+    const render = q => {
+      const R = DIAG.findItem(q, M.files, M.order);
+      if (!q.trim()) return '<p class="muted small">Escribe un classname (ej. LZ_G36, M4A1, CivilianSedan).</p>';
+      const T = R.types;
+      const last = T[T.length - 1];
+      const fmtT = t => `<b>nominal ${t.nominal}</b> (mín ${t.min}) · ${esc(t.category || 'sin categoría')} · ${t.usage.length ? esc(t.usage.join(', ')) : 'todas las zonas'} · ${t.value.length ? esc(t.value.join(', ')) : 'todos los tiers'}`;
+      const risk = last ? itemRisks(last) : [];
+      return `<h3>📄 Type ${T.length > 1 ? `<span class="badge warn">⚠ está ${T.length} veces: vale el último</span>` : ''}</h3>
+        ${T.length ? `<ul>${T.map((t, i) => `<li${i < T.length - 1 ? ' class="muted"' : ''}><code>${esc(t.rel)}</code>: ${fmtT(t)}${i === T.length - 1 && T.length > 1 ? ' ← <b>este es el que vale</b>' : ''}</li>`).join('')}</ul>` : '<p class="risk">⛔ No tiene type en tu misión: no sale como loot (ni lo carga la economía).</p>'}
+        ${risk.length ? riskHtml(last, last.name) : ''}
+        <h3>🎒 Spawnable (con qué sale / dónde sale puesto)</h3>
+        ${R.spawn.length ? `<ul>${R.spawn.map(x => `<li><code>${esc(x.rel)}</code>: ${esc(x.role)}${x.chance != null ? ` (chance ${esc(x.chance)})` : ''}${x.presets && x.presets.length ? ` · usa presets ${esc(x.presets.join(', '))}` : ''}</li>`).join('')}</ul>` : '<p class="muted small">No aparece en cfgspawnabletypes.</p>'}
+        ${R.presets.length ? `<h3>🎲 Presets</h3><ul>${R.presets.map(x => `<li><code>${esc(x.rel)}</code>: está en el preset <b>${esc(x.preset)}</b> (${esc(x.kind)})</li>`).join('')}</ul>` : ''}
+        <h3>🎪 Eventos</h3>
+        ${R.events.length ? `<ul>${R.events.map(x => `<li><code>${esc(x.rel)}</code>: <b>${esc(x.name)}</b> ${x.active ? '🟢' : '⚫ apagado'} · nominal ${x.nominal}${x.child ? ` · <span class="muted small">${esc(x.child)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">No sale en ningún evento.</p>'}`;
+    };
+    await modal('🔍 Buscar un item en mi misión', `
+      <input id="fdQ" list="fdList" placeholder="Classname… (ej. LZ_G36)" spellcheck="false" style="width:100%"><datalist id="fdList">${[...names].sort().slice(0, 8000).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div id="fdOut" style="margin-top:8px;max-height:60vh;overflow:auto"></div>`, {
+      wide: true, okText: 'Cerrar', noCancel: true,
+      onOpen: body => { let tm; const go = () => { $('#fdOut', body).innerHTML = render($('#fdQ', body).value.trim()); }; $('#fdQ', body).oninput = () => { clearTimeout(tm); tm = setTimeout(go, 200); }; $('#fdQ', body).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); }
+    });
+  }
+
+  // 🤖 loadouts de los bots de Expansion
+  const DANGER_KEY = 'dzts-danger';
+  const getDanger = () => { try { return JSON.parse(localStorage.getItem(DANGER_KEY)) || []; } catch (_) { return []; } };
+  const addDanger = names => { const s = new Set(getDanger()); names.forEach(n => s.add(n)); try { localStorage.setItem(DANGER_KEY, JSON.stringify([...s].slice(0, 200))); } catch (_) { } };
+  async function toolBots() {
+    if (!hasSrvApi()) return info('Bots', '<p>Esto funciona en la app de escritorio.</p>');
+    await loadSrv();
+    const canSrv = srvReady() && srv.logsPath;
+    const b = await modal('🤖 Revisar los bots de Expansion', `
+      <p class="small">Reviso los <b>loadouts</b> de los bots (lo que llevan puesto y en la mochila) y te aviso si tienen un arma peligrosa, un archivo roto o cosas que no existen en tu misión.</p>
+      <label class="mlabel">Armas peligrosas a buscar (separadas por coma)<input id="btDanger" spellcheck="false" value="${esc(getDanger().join(', '))}" placeholder="ej. seis_AWM, seis_AWM_black"></label>
+      <p class="muted small">Las que el diagnóstico de logs marca como "puede tumbar el servidor" se agregan solas a esta lista.</p>
+      <div class="mlist"><label class="mcheck"><input type="radio" name="btSrc" value="srv" ${canSrv ? 'checked' : 'disabled'}> ☁️ Del servidor (<code>${esc((srv && srv.logsPath) || 'profiles')}/ExpansionMod/Loadouts</code>)</label>
+      <label class="mcheck"><input type="radio" name="btSrc" value="pc" ${canSrv ? '' : 'checked'}> 📁 Una carpeta Loadouts de mi PC</label></div><div id="mErr" class="merr"></div>`, { okText: 'Revisar' });
+    if (!b) return;
+    const danger = $('#btDanger', b).value.split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+    addDanger(danger);
+    const src = $('input[name=btSrc]:checked', b).value;
+    const r = src === 'srv' ? await withBusy('Bajando los loadouts de los bots…', () => window.dzapi.srvLoadouts()) : await window.dzapi.pickJsonFolder();
+    if (!r || !r.ok) { if (r && r.error) await info('No pude leer los loadouts', `<p>${esc(r.error)}</p>`); return; }
+    if (!r.found || !Object.keys(r.files).length) return info('Sin loadouts', `<p>No encontré archivos .json de loadouts en <code>${esc(r.dir || 'ExpansionMod/Loadouts')}</code>. ¿Tienes Expansion AI instalado? Revisa la carpeta de logs/profiles en la pestaña 7.</p>`);
+    let known = null;
+    if (DG.res) { const all = new Set(); for (const rel of DG.res.order.types) for (const m of String(DG.res.files[rel] || '').matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) all.add(key(m[1])); known = n => all.has(key(n)) || VANILLA_OK.has(key(n)) || !!S.items[key(n)]; }
+    const R = DIAG.loadoutCheck(r.files, { danger, known });
+    const out = $('#diagOut');
+    out.innerHTML = `<div class="dtitle">🤖 Bots de Expansion: ${esc(r.dir || '')}</div>
+      <div class="dsum"><span>📄 ${R.files} loadouts</span><span>🎒 ${nf(R.items)} cosas revisadas</span><span>⛔ ${R.danger.length} armas peligrosas</span><span>⛔ ${R.bad.length} archivos rotos</span></div>
+      ${!danger.length ? '<div class="notes">ℹ️ No me diste armas peligrosas para buscar: solo revisé archivos rotos y clases desconocidas.</div>' : ''}
+      ${R.danger.length ? `<div class="dgroup"><h3>Armas peligrosas en los bots (${R.danger.length})</h3>${R.danger.map(d => `<div class="diss err"><div class="dt">⛔ ${esc(d.cls)} en ${esc(d.file)}${d.chance != null ? ` <span class="muted small">chance ${d.chance}</span>` : ''}</div><div class="dd">Está en: ${esc(d.path)}. Si un bot sale con esta arma y su cargador, el servidor se puede caer. Abre ese archivo y quita ese bloque, o cámbialo por otra arma (o pon su "Chance" en 0).</div></div>`).join('')}</div>` : (danger.length ? '<div class="notes">✔ Ningún bot lleva las armas peligrosas que me diste.</div>' : '')}
+      ${R.bad.length ? `<div class="dgroup"><h3>Archivos rotos (${R.bad.length})</h3>${R.bad.map(e => `<div class="diss err"><div class="dt">⛔ ${esc(e.name)}${e.line ? `: error en la línea ${e.line}` : ''}</div><div class="dd">Expansion no puede leer este archivo, así que esos bots salen sin su equipo (o no salen). ${esc(e.hint)}${e.near ? `<pre class="diff">${esc(e.near)}</pre>` : ''}</div></div>`).join('')}</div>` : ''}
+      ${known ? (R.unknown.length ? `<details class="chg"><summary>ℹ️ <b>${R.unknown.length} clases que no tienen type en tu misión</b> <span class="muted small">puede ser normal (accesorios de mods), o un nombre mal escrito</span></summary><ul class="small">${R.unknown.slice(0, 300).map(u => `<li><code>${esc(u.cls)}</code> <span class="muted">en ${esc(u.files.slice(0, 3).join(', '))}${u.files.length > 3 ? '…' : ''}</span></li>`).join('')}</ul></details>` : '<div class="notes">✔ Todo lo que llevan los bots tiene type en tu misión.</div>') : '<p class="muted small">Para revisar también los nombres mal escritos, toca primero <b>Revisar misión</b> y vuelve a revisar los bots.</p>'}`;
+  }
+
+  // 🧾 log de admin
+  async function toolAdm() {
+    if (!hasSrvApi()) return info('Log de admin', '<p>Esto funciona en la app de escritorio.</p>');
+    await loadSrv();
+    let lg;
+    if (srvReady() && srv.logsPath) {
+      const L = await withBusy('Buscando el log de admin…', () => window.dzapi.srvLogs());
+      if (!L.ok) return info('No pude leer los logs', `<p>${esc(L.error)}</p>`);
+      const adms = L.files.filter(f => /\.adm$/i.test(f.name));
+      if (!adms.length) return info('Sin log de admin', `<p>No hay archivos .ADM en <code>${esc(srv.logsPath)}</code>. Puedes abrir uno de tu PC con <b>📁 Abrir logs de mi PC</b>.</p>`);
+      const g = await withBusy(`Bajando ${adms[0].name}…`, () => window.dzapi.srvLog(adms[0].name));
+      if (!g.ok) return info('No pude bajar el log', `<p>${esc(g.error)}</p>`);
+      lg = { text: g.text, name: adms[0].name + (g.cut ? ' (última parte)' : '') };
+    } else {
+      lg = await window.dzapi.pickLog(); if (!lg || !lg.ok) return;
+    }
+    const R = DIAG.analyzeAdm(lg.text);
+    if (!R.lines) return info('Ese no es un log de admin', '<p>No encontré líneas del log de admin (.ADM). Elige el archivo .ADM de tu servidor.</p>');
+    const P = Object.values(R.players).sort((a, b) => b.kills - a.kills || b.conn - a.conn);
+    const causes = {}; for (const d of R.deaths) causes[d.cause] = (causes[d.cause] || 0) + 1;
+    const dis = R.builds.filter(x => x.kind === 'dismantled');
+    $('#diagOut').innerHTML = `<div class="dtitle">🧾 Log de admin: ${esc(lg.name)}</div>
+      <div class="dsum"><span>👥 ${P.length} jugadores</span><span>🔌 ${nf(P.reduce((a, p) => a + p.conn, 0))} conexiones</span><span>🔫 ${R.kills.length} muertes PvP</span><span>💀 ${R.deaths.length} otras muertes</span><span>🔨 ${dis.length} desarmes</span>${R.online ? `<span>📈 máx. ${R.online} conectados</span>` : ''}</div>
+      ${R.suspicious.length ? `<div class="dgroup"><h3>Muertes a mucha distancia (más de 600 m) (${R.suspicious.length})</h3><p class="muted small">No quiere decir que sea trampa (un buen tirador con mira puede), pero vale la pena mirarlas.</p>${table(['Hora', 'Quién mató', 'A quién', 'Con', 'Distancia'], R.suspicious.map(k => `<tr><td>${k.t}</td><td><b>${esc(k.killer)}</b></td><td>${esc(k.victim)}</td><td>${esc(k.weapon)}</td><td class="bad">${Math.round(k.dist)} m</td></tr>`))}</div>` : ''}
+      <div class="dgroup"><h3>Jugadores (${P.length})</h3>${table(['Jugador', 'Conexiones', 'Mató', 'Murió (PvP)', 'Murió (otras)', 'Construyó', 'Desarmó', 'Última vez'], P.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${p.conn}</td><td>${p.kills}</td><td>${p.pvpDeaths}</td><td>${p.deaths - p.pvpDeaths}</td><td>${p.builds}</td><td>${p.dismantles ? `<b>${p.dismantles}</b>` : 0}</td><td>${p.lastSeen}</td></tr>`))}</div>
+      ${R.kills.length ? `<div class="dgroup"><h3>Muertes PvP (${R.kills.length})</h3>${table(['Hora', 'Quién mató', 'A quién', 'Con', 'Distancia'], R.kills.slice(-300).reverse().map(k => `<tr><td>${k.t}</td><td><b>${esc(k.killer)}</b></td><td>${esc(k.victim)}</td><td>${esc(k.weapon)}</td><td${k.dist > 600 ? ' class="bad"' : ''}>${k.dist != null ? Math.round(k.dist) + ' m' : '—'}</td></tr>`))}</div>` : ''}
+      ${Object.keys(causes).length ? `<div class="dgroup"><h3>Otras muertes</h3><p>${Object.entries(causes).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${esc(c)}: <b>${n}</b>`).join(' · ')}</p></div>` : ''}
+      ${dis.length ? `<div class="dgroup"><h3>Desarmes de bases (${dis.length})</h3><p class="muted small">Desarmar no siempre es raid (los dueños también desarman lo suyo), pero si ves a alguien desarmando mucho, revisa.</p>${table(['Hora', 'Jugador', 'Qué', 'De', 'Con'], dis.slice(-200).reverse().map(x => `<tr><td>${x.t}</td><td><b>${esc(x.who)}</b></td><td>${esc(x.what)}</td><td>${esc(x.on)}</td><td>${esc(x.tool)}</td></tr>`))}</div>` : ''}`;
+  }
+
+  // ⚖️ comparar con vanilla
+  async function toolVanilla() {
+    if (!hasSrvApi()) return info('Comparar', '<p>Esto funciona en la app de escritorio.</p>');
+    const M = await toolMission('⚖️ Comparar con vanilla');
+    if (!M) return;
+    const V = await withBusy('Bajando el types.xml vanilla de Bohemia (GitHub)…', () => window.dzapi.vanillaTypes(S.map));
+    if (!V || !V.ok) return info('No pude bajar el vanilla', `<p>${esc((V && V.error) || 'Error')}</p><p class="muted small">Necesita internet (github.com).</p>`);
+    const van = DIAG.typesMap(V.text), mine = {};
+    for (const rel of M.order.types) for (const [k, t] of Object.entries(DIAG.typesMap(M.files[rel]))) mine[k] = Object.assign(t, { rel });
+    const C = DIAG.compareVanilla(mine, van);
+    const FN = { nominal: 'cuántos', min: 'mínimo', lifetime: 'tiempo de vida', restock: 'restock', category: 'categoría', usage: 'zonas', value: 'tiers', tag: 'tags' };
+    const big = t => t.diffs.some(d => d.f === 'nominal' && (+d.b >= +d.a * 2 || +d.b <= +d.a / 2));
+    let tab = 'changed', q = '';
+    const rowsFor = () => {
+      const qq = key(q), f = x => !qq || key(x.name).includes(qq);
+      if (tab === 'changed') return table(['Item', 'Archivo', 'Qué cambió'], C.changed.filter(f).slice(0, 500).map(t => `<tr><td><b>${esc(t.name)}</b>${big(t) ? ' <span class="badge warn" title="El doble o la mitad que vanilla">⚠</span>' : ''}</td><td class="muted small">${esc(t.rel)}</td><td class="small">${t.diffs.map(d => `${FN[d.f]}: <span class="muted">${esc(String(d.a))}</span> → <b>${esc(String(d.b))}</b>`).join(' · ')}</td></tr>`));
+      if (tab === 'added') return table(['Item', 'Archivo', 'Cuántos', 'Categoría'], C.added.filter(f).slice(0, 500).map(t => `<tr><td><b>${esc(t.name)}</b></td><td class="muted small">${esc(t.rel)}</td><td>${t.nominal}</td><td>${esc(t.category || '—')}</td></tr>`));
+      if (tab === 'removed') return table(['Item vanilla que no está en tu misión', 'Cuántos en vanilla', 'Categoría'], C.removed.filter(f).slice(0, 500).map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${t.nominal}</td><td>${esc(t.category || '—')}</td></tr>`));
+      return table(['Categoría', 'Vanilla (en el mapa)', 'Tu servidor', 'Diferencia'], C.cats.map(c => { const p = c.van ? Math.round((c.mine - c.van) / c.van * 100) : null; return `<tr><td><b>${esc(c.cat)}</b></td><td>${nf(c.van)}</td><td>${nf(c.mine)}</td><td${p != null && Math.abs(p) >= 50 ? ' class="bad"' : ''}>${p == null ? 'nuevo' : (p > 0 ? '+' : '') + p + '%'}</td></tr>`; }));
+    };
+    await modal('⚖️ Tu economía comparada con vanilla', `
+      <p class="small">Comparo tus types (el que vale de cada item) con el <code>types.xml</code> original de Bohemia para <b>${esc(V.folder)}</b>${V.cached ? ' <span class="muted">(guardado)</span>' : ''}. ${C.same} items están igual que vanilla.</p>
+      <div class="evtools">
+        <span class="chip on" data-tb="changed">✏️ Cambiados <span class="muted small">${C.changed.length}</span></span>
+        <span class="chip" data-tb="added">🆕 De mods <span class="muted small">${C.added.length}</span></span>
+        <span class="chip" data-tb="removed">➖ Vanilla que no tienes <span class="muted small">${C.removed.length}</span></span>
+        <span class="chip" data-tb="cats">📊 Por categoría</span>
+        <input id="cvQ" placeholder="🔎 Buscar…" spellcheck="false" style="flex:1;min-width:140px">
+      </div>
+      <div id="cvOut" style="max-height:58vh;overflow:auto"></div>`, {
+      wide: true, okText: 'Cerrar', noCancel: true,
+      onOpen: body => {
+        const draw = () => { $('#cvOut', body).innerHTML = rowsFor(); };
+        body.onclick = e => { const c = e.target.closest('[data-tb]'); if (!c) return; tab = c.dataset.tb; $$('[data-tb]', body).forEach(x => x.classList.toggle('on', x === c)); draw(); };
+        $('#cvQ', body).oninput = e => { q = e.target.value.trim(); draw(); };
+        draw();
+      }
+    });
+  }
+
+  // ⏱️ vigilar el servidor
+  const WATCH = { on: false, timer: null, rpt: null, crash: null, seen: null, last: null, busy: false };
+  async function watchTick() {
+    if (!WATCH.on || WATCH.busy) return;
+    WATCH.busy = true;
+    const st = $('#watchSt');
+    try {
+      await loadSrv();
+      if (!srvReady() || !srv.logsPath) { st.textContent = '⏱️ Falta configurar el servidor y la carpeta de logs.'; return; }
+      const L = await window.dzapi.srvLogs();
+      if (!L.ok) { st.textContent = `⏱️ ${new Date().toLocaleTimeString('es')}: no pude leer los logs (${L.error}). Lo intento otra vez en 5 min.`; return; }
+      const rpt = L.files.find(f => /\.rpt$/i.test(f.name)), crash = L.files.find(f => /^crash.*\.log$/i.test(f.name));
+      const first = WATCH.seen === null, news = [];
+      if (!first && rpt && WATCH.rpt && rpt.name !== WATCH.rpt) news.push('🔄 El servidor se reinició (hay un log nuevo).'); // los errores que ya conocías no se vuelven a avisar
+      if (!first && crash && (!WATCH.crash || crash.name !== WATCH.crash || crash.size !== WATCH.crashSize)) news.push(`💥 Hubo un crash nuevo (${crash.name}). Toca "Leer el último log" para verlo.`);
+      WATCH.rpt = rpt && rpt.name; WATCH.crash = crash && crash.name; WATCH.crashSize = crash && crash.size;
+      let errs = 0;
+      if (rpt) {
+        const g = await window.dzapi.srvLog(rpt.name, 2);
+        if (g.ok) {
+          const res = DIAG.analyzeLog(g.text, {});
+          const bad = res.issues.filter(i => i.sev === 'err');
+          errs = bad.length;
+          if (!WATCH.seen) WATCH.seen = new Set();
+          const fresh = bad.filter(i => !WATCH.seen.has(i.group + '|' + i.title));
+          bad.forEach(i => WATCH.seen.add(i.group + '|' + i.title));
+          if (!first) fresh.slice(0, 3).forEach(i => news.push('⛔ Error nuevo: ' + i.title));
+        }
+      }
+      if (WATCH.seen === null) WATCH.seen = new Set();
+      if (news.length) { toast(news.join(' · ')); news.slice(0, 4).forEach(n => { try { new Notification('DayZ Types Studio', { body: n }); } catch (_) { } }); }
+      st.textContent = `⏱️ Última revisión: ${new Date().toLocaleTimeString('es')} · ${rpt ? rpt.name : 'sin .RPT'} · ${errs} error(es) en el log${first ? ' (desde ahora te aviso solo de lo nuevo)' : news.length ? ` · ${news.length} aviso(s) nuevo(s)` : ' · nada nuevo'}`;
+    } catch (e) { st.textContent = '⏱️ Error al vigilar: ' + (e.message || e); }
+    finally { WATCH.busy = false; }
+  }
+  function setWatch(on) {
+    WATCH.on = on; clearInterval(WATCH.timer); WATCH.seen = null; WATCH.rpt = WATCH.crash = null;
+    try { localStorage.setItem('dzts-watch', on ? '1' : ''); } catch (_) { }
+    if (on) { WATCH.timer = setInterval(watchTick, 5 * 60 * 1000); watchTick(); }
+    else $('#watchSt').textContent = '';
+  }
+  $('#tFind').onclick = () => toolFind();
+  $('#tBots').onclick = () => toolBots();
+  $('#tAdm').onclick = () => toolAdm();
+  $('#tVan').onclick = () => toolVanilla();
+  $('#tWatch').onchange = e => setWatch(e.target.checked);
+  if (hasSrvApi() && localStorage.getItem('dzts-watch')) { $('#tWatch').checked = true; setTimeout(() => setWatch(true), 4000); }
 
   // Ayuda ❓ en lenguaje simple
   const HELP = {

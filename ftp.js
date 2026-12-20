@@ -8,7 +8,7 @@ const SftpClient = require('ssh2-sftp-client');
 
 const sha1 = b => crypto.createHash('sha1').update(b).digest('hex');
 const rjoin = (...a) => path.posix.join(...a.map(s => String(s || '').replace(/\\/g, '/')));
-const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml', 'mapgroupproto.xml'];
+const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml', 'mapgroupproto.xml', 'cfggameplay.json', 'cfgeffectarea.json', 'cfgundergroundtriggers.json'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const transient = e => /ECONNRESET|EPIPE|ETIMEDOUT|timeout|socket hang up|data socket|closed|ECONNABORTED|\b42[156]\b/i.test(String((e && e.code) || '') + ' ' + String(e && e.message || e));
 
@@ -218,8 +218,28 @@ async function pull(cfg, localDir, onProgress) {
         if (e) await get({ rel: folder + '/' + e.name, size: e.size });
       }
     }
+    // los .json que cfggameplay.json usa (spawn de jugadores, objetos…) para poder revisarlos
+    const gpEntry = ls.find(f => f.isFile && f.name.toLowerCase() === 'cfggameplay.json');
+    if (gpEntry) {
+      let gp = ''; try { gp = fs.readFileSync(path.join(localDir, gpEntry.name), 'utf8'); } catch (_) { }
+      for (const rel of gameplayRefs(gp)) {
+        const dir = path.posix.dirname(rel), name = path.posix.basename(rel);
+        let fl = []; try { fl = await S.list(dir === '.' ? root : rjoin(root, dir)); } catch (_) { continue; }
+        const e = fl.find(x => x.isFile && x.name.toLowerCase() === name.toLowerCase());
+        if (e && !hashes[(dir === '.' ? '' : dir + '/') + e.name]) { fs.mkdirSync(path.join(localDir, dir), { recursive: true }); await get({ rel: (dir === '.' ? '' : dir + '/') + e.name, size: e.size }); }
+      }
+    }
     return { hashes, count: Object.keys(hashes).length };
   });
+}
+// rutas .json dentro de cfggameplay.json (relativas a la misión, sin salirse de ella)
+function gameplayRefs(text) {
+  const out = new Set();
+  for (const m of String(text || '').matchAll(/"([^"\\]+\.json)"/gi)) {
+    const r = m[1].replace(/\\/g, '/').replace(/^\.?\/+/, '');
+    if (r && !r.split('/').includes('..') && !/^[a-z]:|^\//i.test(r) && !r.startsWith('$')) out.add(r);
+  }
+  return [...out].slice(0, 50);
 }
 
 // Sube los archivos cambiados. Antes revisa que nadie haya cambiado esos archivos en el servidor desde que se bajaron.
@@ -330,4 +350,19 @@ async function getLog(cfg, name, maxBytes = 24 * 1024 * 1024) {
   });
 }
 
-module.exports = { discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };
+// lee los .json de una carpeta dentro de la carpeta de logs/profiles (ej. ExpansionMod/Loadouts)
+async function getProfileJson(cfg, sub) {
+  if (!/^[\w./ -]+$/.test(sub) || sub.split('/').includes('..')) throw new Error('Ruta inválida');
+  return withClient(cfg, async S => {
+    const dir = rjoin(cfg.logsPath, sub);
+    let ls; try { ls = await S.list(dir); } catch (_) { return { found: false, files: {} }; }
+    const files = {};
+    for (const f of ls.filter(x => x.isFile && /\.json$/i.test(x.name)).slice(0, 300)) {
+      if (f.size > 4 * 1024 * 1024) continue;
+      files[f.name] = (await S.read(rjoin(dir, f.name), f.size)).toString('utf8');
+    }
+    return { found: true, dir, files };
+  });
+}
+
+module.exports = { gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };

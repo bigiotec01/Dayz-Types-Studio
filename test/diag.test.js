@@ -100,3 +100,53 @@ test('lootmax: SupplyBox pide 8 y caben 4 (vanilla), se arregla en events.xml', 
   const i = r.issues.filter(x => x.fixLoot);
   assert.equal(i.length, 1); assert.equal(i[0].count, 2); assert.deepEqual(i[0].data, { ev: 'StaticAirplaneCrate', child: 'StaticObj_Misc_SupplyBox1_DE', cap: 4 });
 });
+
+test('json: coma de más y comentarios', () => {
+  assert.equal(DIAG.jsonCheck('a.json', '{"a":1}'), null);
+  const e = DIAG.jsonCheck('cfggameplay.json', '{\n  "version": 123,\n  "a": [1, 2,],\n}');
+  assert.ok(e.line >= 3); assert.match(e.hint, /coma|valores/i);
+  assert.match(DIAG.jsonCheck('x.json', '{\n // hola\n "a":1}').hint, /comentarios/);
+});
+
+test('log de admin: conexiones, PvP, muertes y bases', () => {
+  const adm = [
+    'AdminLog started on 2026-12-20 at 10:00:00',
+    '10:01:00 | Player "Mony" (id=AAA= pos=<1.0, 2.0, 3.0>) is connected',
+    '10:02:00 | Player "Pepe"(id=BBB= pos=<1.0, 2.0, 3.0>) is connected',
+    '10:10:00 | Player "Pepe" (DEAD) (id=BBB= pos=<1, 2, 3>) killed by Player "Mony" (id=AAA= pos=<4, 5, 6>) with M4A1 from 120.5 meters',
+    '10:11:00 | Player "Mony" (DEAD) (id=AAA= pos=<1, 2, 3>) killed by Player "Juan" (id=CCC= pos=<4, 5, 6>) with SVD from 812.3 meters',
+    '10:20:00 | Player "Pepe" (DEAD) (id=BBB= pos=<1, 2, 3>) killed by ZmbM_HermitSkinny_Beige',
+    '10:30:00 | Player "Juan" (id=CCC= pos=<1, 2, 3>) dismantled Wall from Fence with Hatchet',
+    '10:31:00 | Player "Juan" (id=CCC= pos=<1, 2, 3>) built Wall on Fence with Hammer',
+    '10:40:00 | ##### PlayerList log: 3 players',
+  ].join('\n');
+  const R = DIAG.analyzeAdm(adm);
+  assert.equal(R.players.Mony.conn, 1); assert.equal(R.players.Mony.kills, 1); assert.equal(R.players.Mony.deaths, 1);
+  assert.equal(R.kills.length, 2); assert.equal(R.suspicious.length, 1); assert.equal(R.suspicious[0].killer, 'Juan');
+  assert.equal(R.deaths[0].cause, 'zombi'); assert.equal(R.players.Juan.dismantles, 1); assert.equal(R.players.Juan.builds, 1); assert.equal(R.online, 3);
+});
+
+test('loadouts de bots: arma peligrosa, JSON roto y clases sin type', () => {
+  const files = {
+    'WestLoadout.json': JSON.stringify({ ClassName: '', InventoryAttachments: [{ SlotName: 'Shoulder', Items: [{ ClassName: 'seis_AWM_black', Chance: 0.2 }, { ClassName: 'M4A1', Chance: 1 }] }], InventoryCargo: [{ ClassName: 'RaroInventado', Chance: 1 }] }),
+    'Roto.json': '{ "ClassName": "x", }',
+  };
+  const r = DIAG.loadoutCheck(files, { danger: ['seis_awm_black'], known: n => ['m4a1'].includes(n.toLowerCase()) });
+  assert.equal(r.danger.length, 1); assert.match(r.danger[0].path, /InventoryAttachments/); assert.equal(r.danger[0].chance, 0.2);
+  assert.equal(r.bad.length, 1); assert.equal(r.bad[0].name, 'Roto.json');
+  assert.deepEqual(r.unknown.map(u => u.cls), ['RaroInventado']);
+});
+
+test('comparar con vanilla y buscar un item', () => {
+  const van = DIAG.typesMap('<types><type name="M4A1"><nominal>2</nominal><min>1</min><lifetime>28800</lifetime><category name="weapons"/><usage name="Military"/><value name="Tier4"/></type><type name="Apple"><nominal>40</nominal><category name="food"/></type></types>');
+  const mineT = DIAG.typesMap('<types><type name="M4A1"><nominal>6</nominal><min>1</min><lifetime>28800</lifetime><category name="weapons"/><usage name="Military"/><value name="Tier3"/><value name="Tier4"/></type><type name="LZ_G36"><nominal>2</nominal><category name="weapons"/></type></types>');
+  const c = DIAG.compareVanilla(mineT, van);
+  assert.equal(c.changed.length, 1); assert.deepEqual(c.changed[0].diffs.map(d => d.f), ['nominal', 'value']);
+  assert.equal(c.added[0].name, 'LZ_G36'); assert.equal(c.removed[0].name, 'Apple');
+  assert.equal(c.cats.find(x => x.cat === 'weapons').mine, 8);
+  const files = { 'cfgeconomycore.xml': '<economycore><ce folder="db"><file name="types_g36.xml" type="types"/><file name="ev.xml" type="events"/></ce></economycore>', 'db/types.xml': '<types><type name="M4A1"><nominal>2</nominal></type></types>', 'db/types_g36.xml': '<types><type name="M4A1"><nominal>6</nominal></type></types>', 'cfgspawnabletypes.xml': '<spawnabletypes><type name="Truck_01_Covered"><cargo chance="0.3"><item name="M4A1" chance="0.5"/></cargo></type></spawnabletypes>', 'db/ev.xml': '<events><event name="StaticX"><nominal>3</nominal><active>1</active><children><child lootmax="0" max="1" type="M4A1"/></children></event></events>' };
+  const R = DIAG.findItem('m4a1', files, DIAG.loadOrder(files['cfgeconomycore.xml']));
+  assert.equal(R.types.length, 2); assert.equal(R.types[1].rel, 'db/types_g36.xml');
+  assert.equal(R.spawn[0].owner, 'Truck_01_Covered'); assert.equal(R.spawn[0].chance, '0.5');
+  assert.equal(R.events[0].name, 'StaticX');
+});

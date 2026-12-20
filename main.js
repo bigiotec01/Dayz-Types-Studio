@@ -305,7 +305,31 @@ function snapBeforeUpload(rels, removes) {
 }
 
 ipcMain.handle('srv-logs', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) throw new Error('Falta la carpeta de logs en el servidor.'); return { ok: true, files: await FTP.listLogs(cfg) }; }));
-ipcMain.handle('srv-log', wrap(async (e, name) => Object.assign({ ok: true, name }, await FTP.getLog(srvWithPass(), name))));
+ipcMain.handle('srv-log', wrap(async (e, name, maxMB) => Object.assign({ ok: true, name }, await FTP.getLog(srvWithPass(), name, maxMB ? Math.min(24, Math.max(1, +maxMB)) * 1024 * 1024 : undefined))));
+ipcMain.handle('srv-loadouts', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) throw new Error('Falta la carpeta de logs/profiles en el servidor.'); return Object.assign({ ok: true }, await FTP.getProfileJson(cfg, 'ExpansionMod/Loadouts')); }));
+ipcMain.handle('pick-json-folder', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta Loadouts de Expansion (profiles\\ExpansionMod\\Loadouts)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false };
+  const files = {};
+  for (const f of fs.readdirSync(r.filePaths[0]).filter(n => /\.json$/i.test(n)).slice(0, 300)) { const p = path.join(r.filePaths[0], f); if (fs.statSync(p).size < 4 * 1024 * 1024) files[f] = fs.readFileSync(p, 'utf8'); }
+  return { ok: true, found: true, dir: r.filePaths[0], files };
+});
+// types.xml vanilla de Bohemia (para comparar). Solo se baja de esta dirección fija y se guarda 7 días.
+const VANILLA_MAPS = { chernarus: 'dayzOffline.chernarusplus', livonia: 'dayzOffline.enoch', sakhal: 'dayzOffline.sakhal' };
+ipcMain.handle('vanilla-types', async (e, map) => { try {
+  const folder = VANILLA_MAPS[String(map || '').toLowerCase()] || VANILLA_MAPS.chernarus;
+  const cache = path.join(app.getPath('userData'), 'vanilla', folder + '-types.xml');
+  try { const st = fs.statSync(cache); if (Date.now() - st.mtimeMs < 7 * 864e5) return { ok: true, folder, text: fs.readFileSync(cache, 'utf8'), cached: true }; } catch (_) { }
+  const url = `https://raw.githubusercontent.com/BohemiaInteractive/DayZ-Central-Economy/master/${folder}/db/types.xml`;
+  const { net } = require('electron');
+  const res = await net.fetch(url);
+  if (!res.ok) throw new Error('No pude bajar el types.xml vanilla de GitHub (HTTP ' + res.status + ').');
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 8 * 1024 * 1024 || !/<types>/i.test(buf.toString('utf8', 0, 4000))) throw new Error('Lo que bajé no parece un types.xml.');
+  fs.mkdirSync(path.dirname(cache), { recursive: true }); fs.writeFileSync(cache, buf);
+  return { ok: true, folder, text: buf.toString('utf8') };
+} catch (err) { return { ok: false, error: /^No pude|^Lo que/.test(err.message) ? err.message : 'No pude conectar con GitHub (' + err.message + ').' }; } });
 ipcMain.handle('pick-log', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { title: 'Elige tus logs del servidor (.RPT, script.log, LBmaster… puedes elegir varios)', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Logs', extensions: ['rpt', 'RPT', 'adm', 'ADM', 'log', 'txt'] }] });
@@ -359,10 +383,12 @@ else {
   app.whenReady().then(() => {
     // permisos del navegador: solo se permite copiar al portapapeles (iZurvive usa Ctrl+C para coordenadas)
     const { session } = require('electron');
-    const allow = p => p === 'clipboard-sanitized-write';
-    for (const ses of [session.defaultSession, session.fromPartition('persist:izurvive')]) {
-      ses.setPermissionRequestHandler((wc, perm, cb) => cb(allow(perm)));
-      ses.setPermissionCheckHandler((wc, perm) => allow(perm));
+    // y la app (no iZurvive) puede mostrar avisos de Windows cuando vigila el servidor
+    if (process.platform === 'win32') app.setAppUserModelId('com.latinosz.typesstudio');
+    const allow = (p, app) => p === 'clipboard-sanitized-write' || (app && p === 'notifications');
+    for (const [ses, isApp] of [[session.defaultSession, true], [session.fromPartition('persist:izurvive'), false]]) {
+      ses.setPermissionRequestHandler((wc, perm, cb) => cb(allow(perm, isApp)));
+      ses.setPermissionCheckHandler((wc, perm) => allow(perm, isApp));
     }
     createWindow();
   });
