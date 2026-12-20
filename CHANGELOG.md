@@ -1,5 +1,13 @@
 # Cambios
 
+## 2.3.2
+
+- **Arreglar lo marcado**: ya no dice "Marca al menos un arreglo" cuando sí marcaste. Antes, si lo marcado ya estaba arreglado en tu misión (por ejemplo la G36 a la que ya le quitaste el tier, porque el log viejo la sigue mencionando), no había nada que cambiar y salía ese mensaje confuso. Ahora la app prueba cada arreglo antes de enseñarlo:
+  - si ya está así, no lo ofrece y te dice "✔ En tu misión ya está así";
+  - solo enseña opciones que de verdad cambian algo;
+  - si igual no hay nada que guardar, te dice cuáles ya estaban así.
+- Los avisos de items vanilla (por ejemplo R12 o SSG82 con pocos "search overtime") ya no vienen marcados solos para cambiarles la zona.
+
 ## 2.3.1
 
 - **Poner un vehículo en el mapa**: si el vehículo **ya sale en el mapa** (por ejemplo los carros vanilla), la app te lo dice (evento, cuántos y cuántas posiciones tiene) y te pregunta qué quieres. **Solo cambiar cuántos salen** abre el editor de eventos con ese evento, y no te pide posiciones. **Crear un evento nuevo en otros lugares** es lo de antes, con posiciones nuevas.

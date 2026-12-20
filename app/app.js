@@ -1607,6 +1607,21 @@
   function issueHtml(i) {
     return `<div class="diss ${i.sev}"><div class="dt">${SEV[i.sev]} ${esc(i.title)}${i.count > 1 ? ` <span class="muted small">×${i.count}</span>` : ''}${i.mine ? '<span class="mine">tu trabajo</span>' : ''}</div><div class="dd">${esc(i.detail)}</div>${fixHtml(i)}</div>`;
   }
+  // prueba cada arreglo sin guardar: quita las opciones que no cambian nada (ya está así)
+  function pruneFixes(issues, files) {
+    for (const i of issues) {
+      const f = i.fix; if (!f || !files) continue;
+      const works = opt => { try { return (f.run(Object.assign({}, files), opt) || []).length > 0; } catch (_) { return false; } };
+      if (f.options) {
+        f.options = f.options.filter(o => works(o.v));
+        if (!f.options.length) { i.fix = null; i.detail += ' ✔ En tu misión ya está así: no hay nada que cambiar.'; continue; }
+        if (!f.options.some(o => o.v === f.pick)) f.pick = f.options[0].v;
+        if (f.pick === 'nominal0') f.def = false; // "que no salga" nunca viene marcado solo
+        if (i.fixSpawn && !f.options.some(o => o.v !== 'nominal0')) i.detail += ' Ya tiene zona y tier que existen en el mapa: puede ser por el tamaño del item o porque sus lugares ya están llenos. Si no te importa, puedes ignorarlo.';
+      } else if (!works(null)) { i.fix = null; i.detail += ' ✔ En tu misión ya está así: no hay nada que cambiar.'; }
+    }
+    return issues;
+  }
   function renderDiag(title, issues, extra = '') {
     const out = $('#diagOut');
     const cnt = s => issues.filter(i => i.sev === s).length;
@@ -1623,14 +1638,19 @@
   }
   async function applyDiagFixes(issues) {
     const mis = DG.mis; if (!mis) return info('Falta la misión', '<p>Primero revisa la misión.</p>');
-    const T = Object.assign({}, DG.res.files), changes = [];
+    const T = Object.assign({}, DG.res.files), changes = [], noop = [];
+    let marked = 0;
     for (const i of issues) {
       if (!i.fix) continue;
       const cb = $(`[data-fix="${i.id}"]`); if (!cb || !cb.checked) continue;
+      marked++;
       const opt = i.fix.options ? $(`[data-opt="${i.id}"]`).value : null;
-      for (const c of i.fix.run(T, opt) || []) changes.push(Object.assign({ why: i.title }, c));
+      const cs = i.fix.run(T, opt) || [];
+      if (!cs.length) noop.push(i.title);
+      for (const c of cs) changes.push(Object.assign({ why: i.title }, c));
     }
-    if (!changes.length) return info('Nada marcado', '<p>Marca al menos un arreglo 🛠.</p>');
+    if (!marked) return info('Nada marcado', '<p>Marca al menos un arreglo 🛠 (la casilla al lado de cada arreglo).</p>');
+    if (!changes.length) return info('No hay nada que cambiar', `<p>Lo que marcaste ya está así en tu misión, así que no hay nada que guardar:</p><ul>${noop.map(t => `<li>${esc(t)}</li>`).join('')}</ul><p class="muted small">Si lo arreglaste hace poco, el aviso del log se va después de reiniciar el servidor. Toca <b>Revisar misión</b> otra vez para ver la lista al día.</p>`);
     const ok = await reviewAndSave(mis, DG.res.files, T, changes, '🛠 Revisa los arreglos');
     if (!ok) return;
     DG.mis = null;
@@ -1673,6 +1693,7 @@
     DG.res = DIAG.analyzeMission(mis, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) });
     const mine = myNames();
     for (const i of DG.res.issues) if ([...mine].some(n => key(i.title).includes(n))) i.mine = true;
+    pruneFixes(DG.res.issues, DG.res.files);
     renderDiag(`Misión: ${mis.fromServer ? mis.remote : mis.dir}`, DG.res.issues, `<div class="notes">📊 Revisé: ${DG.res.stats.map(esc).join(' · ')}</div>`);
   }
   async function runLogDiag(fromSrv) {
@@ -1709,7 +1730,7 @@
     const res = DIAG.analyzeLog(lg.text, { watch, mine: n => mine.has(key(n)) });
     if (DG.res) for (const i of res.issues) {
       if (!i.name) continue;
-      if (i.fixSpawn) { i.fix = DIAG.typeSpawnFix(i.name, DG.res.files, DG.res.order, { proto: DG.res.proto, map: DG.mis && DG.mis.dir }); if (i.fix) i.fix.def = true; continue; }
+      if (i.fixSpawn) { i.fix = DIAG.typeSpawnFix(i.name, DG.res.files, DG.res.order, { proto: DG.res.proto, map: DG.mis && DG.mis.dir }); if (i.fix) i.fix.def = i.sev === 'err' || i.fix.rel !== 'db/types.xml'; continue; } // los vanilla con pocos avisos no vienen marcados
       if (i.fixZero) { i.fix = DIAG.typeNominalZeroFix(i.name, DG.res.files, DG.res.order); continue; }
       if (i.fixLoot && i.data) { i.fix = DIAG.eventLootFix(i.data.ev, i.data.child, i.data.cap, DG.res.files, DG.res.order); if (!i.fix && DIAG.eventBlock(i.data.ev, DG.res.files, DG.res.order)) i.detail += ' ✔ En tu misión ya está bajado: el aviso se va después del próximo reinicio.'; continue; }
       if (!i.fixType) continue;
@@ -1720,6 +1741,7 @@
     const extra = `${res.stats.length ? `<div class="notes">📊 ${res.stats.map(esc).join(' · ')}</div>` : ''}
       ${res.mentions.length ? `<details class="chg" open><summary>🔎 <b>Lo que dice el log de tu trabajo (${esc(S.jobName)})</b> <span class="muted small">${res.mentions.length} línea(s)</span></summary><div class="mentions">${res.mentions.map(m => esc(m.l)).join('\n')}</div></details>` : (watch.length ? `<div class="notes">🔎 El log no menciona nada de tu trabajo <b>${esc(S.jobName)}</b>.</div>` : '')}
       ${!DG.res && res.issues.some(i => i.fixType || i.fixSpawn || i.fixZero || i.fixLoot) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
+    if (DG.res) pruneFixes(res.issues, DG.res.files);
     renderDiag(`Log: ${lg.name}`, res.issues, extra);
   }
   $('#dMisSrv').onclick = () => runMissionDiag(true);
