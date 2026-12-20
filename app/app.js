@@ -1618,7 +1618,11 @@
         if (!f.options.some(o => o.v === f.pick)) f.pick = f.options[0].v;
         if (f.pick === 'nominal0') f.def = false; // "que no salga" nunca viene marcado solo
         if (i.fixSpawn && !f.options.some(o => o.v !== 'nominal0')) i.detail += ' Ya tiene zona y tier que existen en el mapa: puede ser por el tamaño del item o porque sus lugares ya están llenos. Si no te importa, puedes ignorarlo.';
-      } else if (!works(null)) { i.fix = null; i.detail += ' ✔ En tu misión ya está así: no hay nada que cambiar.'; }
+      } else if (!works(null)) {
+        i.fix = null;
+        if (i.fixZero) { i.sev = 'info'; i.detail = `✔ ${i.name} ya tiene nominal 0 en tu misión: no sale como loot, así que por ahí estás seguro. LBmaster lo sigue avisando porque revisa el config del mod, no tus XML. Solo puede tumbar el servidor si alguien lo saca con cargador puesto: un admin, un trader o los bots AI (revisa que no esté en sus loadouts).`; }
+        else i.detail += ' ✔ En tu misión ya está así: no hay nada que cambiar.';
+      }
     }
     return issues;
   }
