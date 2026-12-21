@@ -792,6 +792,7 @@
     if (i.fix) return '';
     if (/ya está así|ya tiene nominal 0|ya está bajado/i.test(i.detail || '')) return 'No hay que hacer nada: ya está arreglado en tu misión (el aviso se va después del próximo reinicio).';
     if (i.sev === 'info' && !HOW[i.group]) return 'Es solo informativo: no hay que hacer nada.';
+    if (/juego base|propio DayZ/i.test((i.title || '') + ' ' + (i.detail || ''))) return 'Es un error del propio DayZ, no de un mod ni de tus XML: no se arregla desde aquí. Casi siempre es inofensivo y lo arregla Bohemia en una actualización. Puedes ignorarlo.';
     return HOW[i.group] || 'No se arregla desde tus XML. Si el juego funciona bien, puedes ignorarlo.';
   }
 
