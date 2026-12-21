@@ -1,5 +1,17 @@
 # Cambios
 
+## 2.4.1: arreglos en el diagnóstico de logs
+
+- **Leer el último log del servidor** ahora baja tu misión sola (solo para leer) si todavía no la revisaste. Antes, sin tocar primero "Revisar misión", no salía ningún arreglo.
+- **Cada aviso dice "🔧 Qué hacer"** cuando no tiene botón de arreglo: si es un error de un mod, si es solo informativo, si ya está arreglado o qué tocar.
+- Arriba se ve cuántos avisos tienen **arreglo de un clic**.
+- **Vehículos que no salen** (nuevo): cuando el log dice "VehicleRespawner … Failed to spawn the requested amount", la app revisa ese evento en tu misión y te dice por qué:
+  - no tiene posiciones;
+  - pide más de las que tiene (y te deja bajar "cuántos" con un clic);
+  - un modelo no tiene type;
+  - o la posición está tapada, inclinada u ocupada.
+- Bots de Expansion: ya no marca como "sin type" los nombres de grupo de Expansion (CHEMLIGHT, WEAPON, FOOD…).
+
 ## 2.4.0: más herramientas en Servidor
 
 Nuevo en la pestaña **7. Servidor**, sección "🧰 Más herramientas":

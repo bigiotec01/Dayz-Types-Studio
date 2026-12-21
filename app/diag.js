@@ -254,6 +254,7 @@
     { re: /\(([^)]+)\)\s*::\s*Type:\s*(\S+)\s*::\s*!!!\s*Wanting to spawn more loot than possible\s*\((\d+)\s*>\s*(\d+)\)/i, sev: 'warn', exact: true, group: 'Cajas que piden más loot del que cabe', title: m => `${m[1]} → ${m[2]}: pide más loot del que cabe`, detail: m => `El evento ${m[1]} quiso poner ${m[3]} cosas en ${m[2]}, pero solo caben ${m[4]}. No rompe nada, pero llena el log. Se arregla bajando el lootmax de ese modelo en el evento a ${m[4]}.`, name: 2, data: m => ({ ev: m[1], child: m[2], cap: +m[4] }), fixLoot: true },
     { re: /causing search overtime:\s*"([^"]+)"/i, sev: 'warn', exact: true, group: 'Items que no salen', title: m => `${m[1]}: el servidor no encuentra dónde ponerlo`, detail: m => `El servidor intenta poner ${m[1]} en el mapa y no encuentra ningún lugar que sirva (por su zona, tier o categoría), así que no sale, y gasta tiempo buscando una y otra vez. Lo más común: zona contaminada con tier (en vanilla esa zona nunca lleva tier), o una zona/tier que no existe junta en el mapa.`, name: 1, fixSpawn: true },
     { re: /Broken Weapon Config found!\s*(\S+)\s+has ammo in the chamberableFrom/i, sev: 'err', exact: true, group: 'Armas peligrosas', title: m => `${m[1]}: puede tumbar el servidor`, detail: m => `LBmaster avisa que el config del arma ${m[1]} está roto (pide una bala que no existe). Si sale con cargador puesto, el servidor se cae. Hasta que el autor del mod lo arregle, lo seguro es que no salga como loot (nominal 0) y quitarle el cargador en cfgspawnabletypes.`, name: 1, fixZero: true },
+    { re: /VehicleRespawner\].*?Respawning:\s*"([^"]+)"\s*-\s*Failed to spawn the requested amount\s*\((\d+)\s*<\s*(\d+)\)/i, sev: 'warn', exact: true, group: 'Vehículos que no salen', title: m => `${m[1]}: no logra sacar sus vehículos`, detail: m => `El servidor intentó sacar ${m[3]} vehículo(s) del evento ${m[1]} y solo logró ${m[2]}.`, name: 1, data: m => ({ ev: m[1], got: +m[2], want: +m[3] }), fixVeh: true },
     { re: /\[CE\].*(?:error|failed(?!:\s*0\b)|invalid|unknown)/i, sev: 'warn', group: 'Economía (CE)', title: (m, l) => l.replace(/^[\s\d:.!]+/, '').slice(0, 100), detail: (m, l) => l.trim() },
     { re: /([\w.-]+\.xml).*(?:parse|syntax|unexpected|malformed)|(?:parse|syntax) error.*?([\w.-]+\.xml)/i, sev: 'err', group: 'XML roto', title: m => `Error leyendo ${m[1] || m[2]}`, detail: (m, l) => l.trim() },
   ];
@@ -306,7 +307,7 @@
         const m = l.match(r.re); if (!m) continue;
         const title = r.title(m, l);
         const k = r.group + '|' + (r.exact ? title : title.replace(/\d+/g, '#'));
-        if (!byKey[k]) byKey[k] = { sev: r.sev, group: r.group, title, detail: r.detail(m, l), count: 0, name: r.name ? m[r.name] : null, fixType: r.fixType, fixSpawn: r.fixSpawn, fixZero: r.fixZero, fixLoot: r.fixLoot, data: r.data ? r.data(m) : null, sample: l.trim() };
+        if (!byKey[k]) byKey[k] = { sev: r.sev, group: r.group, title, detail: r.detail(m, l), count: 0, name: r.name ? m[r.name] : null, fixType: r.fixType, fixSpawn: r.fixSpawn, fixZero: r.fixZero, fixLoot: r.fixLoot, fixVeh: r.fixVeh, data: r.data ? r.data(m) : null, sample: l.trim() };
         byKey[k].count++;
         break;
       }
@@ -662,7 +663,7 @@
           out.items++;
           const chance = o.Chance != null ? +o.Chance : null;
           if (danger.has(key(cn))) out.danger.push({ file: name, cls: cn, path: p || '(raíz)', chance });
-          else if (known && !known(cn)) (out.unknown[cn] = out.unknown[cn] || new Set()).add(name);
+          else if (known && !/^[A-Z0-9_]+$/.test(cn) && !known(cn)) (out.unknown[cn] = out.unknown[cn] || new Set()).add(name);
         }
         for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object') walk(v, p ? `${p} › ${k}` : k);
       };
@@ -739,5 +740,60 @@
     return R;
   }
 
-  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, AREA_USAGES, BUILDING_USAGES };
+  // ---------- 2.4.1: ¿por qué no salen los vehículos de un evento? ----------
+  function vehicleEventCheck(ev, files, order) {
+    const hit = eventBlock(ev, files, order);
+    if (!hit) return { msg: `No encontré el evento ${ev} en tu misión (¿lo borraste o se llama distinto?).`, fix: null };
+    const b = hit.block, num = tg => +((b.match(new RegExp(`<${tg}>\\s*(\\d+)`, 'i')) || [])[1] || 0);
+    const nominal = num('nominal'), mn = num('min'), active = !/<active>\s*0\s*</i.test(b);
+    const spawns = String(files['cfgeventspawns.xml'] || '').replace(/<!--[\s\S]*?-->/g, '');
+    const em = spawns.match(new RegExp(`<event\\s+name\\s*=\\s*"${reEsc(ev)}"\\s*>([\\s\\S]*?)</event>`, 'i'));
+    const pos = em ? (em[1].match(/<pos\b/gi) || []).length : 0;
+    const typeNames = new Set();
+    for (const rel of order.types) for (const m of String(files[rel] || '').matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) typeNames.add(key(m[1]));
+    const kids = [...b.matchAll(/<child\s([^>]*)\/>/gi)].map(c => (c[1].match(/type\s*=\s*"([^"]+)"/i) || [])[1]).filter(Boolean);
+    const noType = kids.filter(k => !typeNames.has(key(k)));
+    const why = [];
+    let fix = null;
+    if (!active) why.push('El evento está apagado (active 0).');
+    if (!pos) why.push(`No tiene ninguna posición en cfgeventspawns.xml: así no puede salir nunca. Agrégale posiciones (con iZurvive, en la pestaña Eventos).`);
+    else if (nominal > pos) {
+      why.push(`Pide ${nominal} pero solo tiene ${pos} posición(es): nunca le van a caber todos.`);
+      fix = { label: `Bajar "cuántos" de ${ev} a ${pos} (las posiciones que tiene) en ${hit.rel}`, def: true, run: T => {
+        const cur = eventBlock(ev, T, order); if (!cur) return [];
+        let nb = cur.block.replace(/<nominal>\s*\d+\s*<\/nominal>/i, `<nominal>${pos}</nominal>`);
+        if (mn > pos) nb = nb.replace(/<min>\s*\d+\s*<\/min>/i, `<min>${pos}</min>`);
+        if (nb === cur.block) return [];
+        T[cur.rel] = T[cur.rel].replace(cur.block, nb);
+        const d = lineDiff(cur.block, nb);
+        return [{ rel: cur.rel, head: `── ${ev}`, del: d.del, add: d.add }];
+      } };
+    }
+    if (noType.length) why.push(`${noType.join(', ')} no tiene type en tu misión: el servidor no lo puede sacar. Créale su type (Inicio → Poner un vehículo en el mapa).`);
+    if (!why.length) why.push(`Tiene ${pos} posición(es) para ${nominal} vehículo(s), así que la configuración está bien. Lo más común es que la posición esté tapada (un carro, una base o un objeto encima), que el terreno esté muy inclinado, o que el vehículo anterior siga ahí: no sale otro hasta que ese se arruine o desaparezca. Un avión necesita un lugar grande y plano. Si pasa siempre, mueve o agrega posiciones con iZurvive (pestaña Eventos).`);
+    return { msg: `En tu misión (${hit.rel}): ${nominal} a la vez, ${pos} posición(es). ` + why.join(' '), fix };
+  }
+  // qué hacer cuando no hay botón de arreglo (en español simple)
+  const HOW = {
+    'Errores de script': 'Es un error dentro de un mod, no de tus XML, así que no se arregla desde aquí. Mira qué mod sale en el detalle: si se repite mucho o causa problemas en el juego, actualiza ese mod o avísale a su autor. Si el juego funciona bien, puedes ignorarlo.',
+    'Errores de mods': 'Viene de cómo está hecho un mod, no de tus XML. Casi nunca afecta al juego: puedes ignorarlo. Solo actualiza el mod si notas algo raro.',
+    'Base de datos': 'No hay nada que arreglar en tus archivos. Si pasa seguido (el servidor se cae o se reinicia a la fuerza), revisa los crashes y pregúntale a tu hosting. La app nunca toca la persistencia.',
+    'Persistencia': 'Normal después de cambios en mods o bases: el juego tira esas piezas al piso. No hay que hacer nada; si un jugador perdió algo, devuélveselo con un admin tool.',
+    'Economía (CE)': 'Mira el texto del aviso: si nombra un archivo o un item, toca "Revisar misión" para ver si hay algo que arreglar ahí. Si no, suele ser informativo y puedes ignorarlo.',
+    'XML roto': 'Toca "Revisar misión": ahí te dice la línea exacta del error y te deja arreglarlo.',
+    'Spawnable': 'Revisa ese item en "🔍 Buscar un item": si no tiene type o está con nominal 0 en un archivo que no carga, no sale como accesorio. No rompe nada.',
+    'Types que no existen': 'Ese item no existe en el juego (el mod no está o se escribe distinto). No hace daño: el servidor lo salta. Si quieres limpiar, toca "Revisar misión" y bórralo desde ahí.',
+    'Eventos': 'Toca "Revisar misión": en el grupo "Restos" te deja quitar esas posiciones con un clic. No hace daño dejarlas.',
+    'Items que no salen': 'Toca primero "Revisar misión" y vuelve a leer el log: así te puedo ofrecer el arreglo (quitar tiers o agregar zona).',
+    'Vehículos que no salen': 'Toca primero "Revisar misión" y vuelve a leer el log: así reviso las posiciones y el type de ese evento.',
+    'Cajas que piden más loot del que cabe': 'Toca primero "Revisar misión" y vuelve a leer el log para poder arreglarlo.',
+  };
+  function howFor(i) {
+    if (i.fix) return '';
+    if (/ya está así|ya tiene nominal 0|ya está bajado/i.test(i.detail || '')) return 'No hay que hacer nada: ya está arreglado en tu misión (el aviso se va después del próximo reinicio).';
+    if (i.sev === 'info' && !HOW[i.group]) return 'Es solo informativo: no hay que hacer nada.';
+    return HOW[i.group] || 'No se arregla desde tus XML. Si el juego funciona bien, puedes ignorarlo.';
+  }
+
+  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
 })();

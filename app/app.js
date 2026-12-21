@@ -1605,7 +1605,7 @@
     return `<div class="dfix"><label><input type="checkbox" data-fix="${i.id}" ${f.def ? 'checked' : ''}> 🛠 ${esc(f.options ? f.label + ':' : f.label)}</label>${sel}</div>`;
   }
   function issueHtml(i) {
-    return `<div class="diss ${i.sev}"><div class="dt">${SEV[i.sev]} ${esc(i.title)}${i.count > 1 ? ` <span class="muted small">×${i.count}</span>` : ''}${i.mine ? '<span class="mine">tu trabajo</span>' : ''}</div><div class="dd">${esc(i.detail)}</div>${fixHtml(i)}</div>`;
+    return `<div class="diss ${i.sev}"><div class="dt">${SEV[i.sev]} ${esc(i.title)}${i.count > 1 ? ` <span class="muted small">×${i.count}</span>` : ''}${i.mine ? '<span class="mine">tu trabajo</span>' : ''}</div><div class="dd">${esc(i.detail)}</div>${fixHtml(i)}${(h => h ? `<div class="dhow">🔧 <b>Qué hacer:</b> ${esc(h)}</div>` : '')(DIAG.howFor(i))}</div>`;
   }
   // prueba cada arreglo sin guardar: quita las opciones que no cambian nada (ya está así)
   function pruneFixes(issues, files) {
@@ -1633,7 +1633,8 @@
     for (const i of issues) (groups[i.group] = groups[i.group] || []).push(i);
     const anyFix = issues.some(i => i.fix);
     out.innerHTML = `<div class="dtitle">${esc(title)}</div>
-      <div class="dsum"><span>⛔ ${cnt('err')} errores</span><span>⚠️ ${cnt('warn')} avisos</span><span>ℹ️ ${cnt('info')} info</span></div>
+      <div class="dsum"><span>⛔ ${cnt('err')} errores</span><span>⚠️ ${cnt('warn')} avisos</span><span>ℹ️ ${cnt('info')} info</span>${issues.length ? `<span>🛠 ${issues.filter(i => i.fix).length} con arreglo de un clic</span>` : ''}</div>
+      ${!DG.res && issues.some(i => i.fixSpawn || i.fixZero || i.fixLoot || i.fixVeh || i.fixType) ? '<div class="notes">💡 Para que te ofrezca los arreglos, toca primero <b>Revisar misión</b> y luego vuelve a leer el log.</div>' : ''}
       ${extra}
       ${!issues.length ? '<div class="notes">✔ No encontré problemas.</div>' : ''}
       ${Object.entries(groups).map(([g, l]) => `<div class="dgroup"><h3>${esc(g)} <span class="muted small">(${l.length})</span></h3>${l.map(issueHtml).join('')}</div>`).join('')}
@@ -1706,6 +1707,11 @@
     let lg;
     if (fromSrv) {
       if (!srv || !srv.host || !srv.hasPass || !srv.logsPath) { showTab('server'); return info('Falta configurar', '<p>Pon los datos FTP y la carpeta de logs arriba (o toca <b>Buscar las carpetas solas</b>).</p>'); }
+      // para poder ofrecer arreglos hace falta la misión: si no está, se baja sola (solo lectura)
+      if (!DG.res && srv.missionPath) {
+        const m = await withBusy('Bajando tu misión para poder ofrecerte arreglos…', () => window.dzapi.srvPull());
+        if (m && m.ok) { DG.mis = m; noteMission(m); DG.res = DIAG.analyzeMission(m, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) }); }
+      }
       const L = await withBusy('Buscando tus logs…', () => window.dzapi.srvLogs());
       if (!L.ok) return info('No pude leer los logs', `<p>${esc(L.error)}</p>`);
       const pick = re => L.files.filter(f => re.test(f.name));
@@ -1737,6 +1743,7 @@
       if (!i.name) continue;
       if (i.fixSpawn) { i.fix = DIAG.typeSpawnFix(i.name, DG.res.files, DG.res.order, { proto: DG.res.proto, map: DG.mis && DG.mis.dir }); if (i.fix) i.fix.def = i.sev === 'err' || i.fix.rel !== 'db/types.xml'; continue; } // los vanilla con pocos avisos no vienen marcados
       if (i.fixZero) { addDanger([i.name]); i.fix = DIAG.typeNominalZeroFix(i.name, DG.res.files, DG.res.order); continue; }
+      if (i.fixVeh && i.data) { const r = DIAG.vehicleEventCheck(i.data.ev, DG.res.files, DG.res.order); i.detail += ' ' + r.msg; i.fix = r.fix; continue; }
       if (i.fixLoot && i.data) { i.fix = DIAG.eventLootFix(i.data.ev, i.data.child, i.data.cap, DG.res.files, DG.res.order); if (!i.fix && DIAG.eventBlock(i.data.ev, DG.res.files, DG.res.order)) i.detail += ' ✔ En tu misión ya está bajado: el aviso se va después del próximo reinicio.'; continue; }
       if (!i.fixType) continue;
       const f = DIAG.typeRemovalFix(i.name, DG.res.files, DG.res.order);
@@ -1745,7 +1752,7 @@
     res.issues.forEach((i, n) => i.id = 'l' + n);
     const extra = `${res.stats.length ? `<div class="notes">📊 ${res.stats.map(esc).join(' · ')}</div>` : ''}
       ${res.mentions.length ? `<details class="chg" open><summary>🔎 <b>Lo que dice el log de tu trabajo (${esc(S.jobName)})</b> <span class="muted small">${res.mentions.length} línea(s)</span></summary><div class="mentions">${res.mentions.map(m => esc(m.l)).join('\n')}</div></details>` : (watch.length ? `<div class="notes">🔎 El log no menciona nada de tu trabajo <b>${esc(S.jobName)}</b>.</div>` : '')}
-      ${!DG.res && res.issues.some(i => i.fixType || i.fixSpawn || i.fixZero || i.fixLoot) ? '<p class="muted small">Para poder arreglar desde aquí, primero toca <b>Revisar misión</b>.</p>' : ''}`;
+`;
     if (DG.res) pruneFixes(res.issues, DG.res.files);
     renderDiag(`Log: ${lg.name}`, res.issues, extra);
   }

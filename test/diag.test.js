@@ -150,3 +150,21 @@ test('comparar con vanilla y buscar un item', () => {
   assert.equal(R.spawn[0].owner, 'Truck_01_Covered'); assert.equal(R.spawn[0].chance, '0.5');
   assert.equal(R.events[0].name, 'StaticX');
 });
+
+test('vehículos que no salen: pocas posiciones → bajar cuántos; sin type → avisa', () => {
+  const files = {
+    'cfgeconomycore.xml': '<economycore><ce folder="db"><file name="av.xml" type="events"/><file name="types_av.xml" type="types"/></ce></economycore>',
+    'db/av.xml': '<events>\n\t<event name="VehicleAvionetas">\n\t\t<nominal>3</nominal>\n\t\t<min>3</min>\n\t\t<active>1</active>\n\t\t<children>\n\t\t\t<child max="3" min="1" type="Cessna182S_CAP"/>\n\t\t\t<child max="3" min="1" type="CessnaSinType"/>\n\t\t</children>\n\t</event>\n</events>',
+    'db/types_av.xml': '<types><type name="Cessna182S_CAP"><nominal>0</nominal></type></types>',
+    'cfgeventspawns.xml': '<eventposdef><event name="VehicleAvionetas"><pos x="1" z="2" a="0"/><pos x="3" z="4" a="0"/></event></eventposdef>',
+  };
+  const order = DIAG.loadOrder(files['cfgeconomycore.xml']);
+  const r = DIAG.vehicleEventCheck('VehicleAvionetas', files, order);
+  assert.match(r.msg, /solo tiene 2/); assert.match(r.msg, /CessnaSinType no tiene type/);
+  const T = Object.assign({}, files); r.fix.run(T);
+  assert.match(T['db/av.xml'], /<nominal>2<\/nominal>/); assert.match(T['db/av.xml'], /<min>2<\/min>/);
+  const L = DIAG.analyzeLog('12:25:12.872 !!! [CE][VehicleRespawner] (PRIAvionetas) :: Respawning: "VehicleAvionetas" - Failed to spawn the requested amount (0 < 1) within 3 attempts.');
+  assert.equal(L.issues[0].group, 'Vehículos que no salen'); assert.ok(L.issues[0].fixVeh);
+  assert.match(DIAG.howFor({ group: 'Errores de script', sev: 'err', detail: '' }), /mod/);
+  assert.equal(DIAG.loadoutCheck({ a: '{"ClassName":"WEAPON","Items":[{"ClassName":"Nada"}]}' }, { known: () => false }).unknown.map(u => u.cls).join(), 'Nada');
+});
