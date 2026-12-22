@@ -1,4 +1,4 @@
-## DayZ Types Studio 2.4.1 — más herramientas en Servidor
+## DayZ Types Studio 2.4.2 — más herramientas en Servidor
 
 - 🔍 **Buscar un item en mi misión**: dónde está su type (y si está repetido), su spawnable, presets y eventos.
 - 🤖 **Revisar los bots de Expansion**: armas peligrosas en sus loadouts, archivos rotos y nombres mal escritos.
@@ -10,7 +10,7 @@
 - 🚗 **Vehículos que no salen**: te dice por qué (posiciones, type, lugar tapado) y lo arregla si se puede.
 - 🛠 Los arreglos que ya están hechos no se vuelven a ofrecer, y ya no sale "Marca al menos un arreglo" sin razón.
 
-**Descarga:** `DayZTypesStudio-Setup-2.4.1.exe` (instalador) o `DayZTypesStudio-Portable-2.4.1.exe`.
+**Descarga:** `DayZTypesStudio-Setup-2.4.2.exe` (instalador) o `DayZTypesStudio-Portable-2.4.2.exe`.
 > SmartScreen puede avisar porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
 
 Todos los cambios están en [CHANGELOG.md](CHANGELOG.md).

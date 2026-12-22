@@ -1,5 +1,9 @@
 # Cambios
 
+## 2.4.2
+
+- "🔧 Qué hacer" ya no dice "error de un mod" cuando el error es del propio DayZ (por ejemplo el NULL pointer del casco Mich2001).
+
 ## 2.4.1: arreglos en el diagnóstico de logs
 
 - **Leer el último log del servidor** ahora baja tu misión sola (solo para leer) si todavía no la revisaste. Antes, sin tocar primero "Revisar misión", no salía ningún arreglo.
