@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.5</small></div>
+  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.6</small></div>
   <nav id="tabs">
     <button data-tab="home" class="active">🏠 Inicio</button>
     <button data-tab="import">1. Importar</button>
@@ -46,16 +46,31 @@
 <!-- INICIO -->
 <section id="tab-home" class="tab active">
   <div class="home">
-    <h1>¿Qué quieres hacer?</h1>
+    <div id="hPanel" class="hpanel"></div>
+    <div class="hsearch"><input id="hSearch" placeholder="🔎 ¿Qué quieres hacer? Escribe: apagar helicrash, más comida, G36, mensajes…" spellcheck="false"><div id="hSearchOut" class="hsearchout"></div></div>
+    <h2 class="hsec">➕ Agregar cosas</h2>
     <div class="homecards">
       <button class="homecard" id="hMod"><span class="hi">📦</span><b>Agregar un mod nuevo</b><span>Arrastra los PBO del mod y la app te arma sus types, spawnable y, si es un vehículo, su evento.</span></button>
-      <button class="homecard" id="hVeh"><span class="hi">🚗</span><b>Poner un vehículo en el mapa</b><span>Eliges el vehículo, cuántos quieres y dónde salen. Si ya tienes su type, no se repite.</span></button>
-      <button class="homecard" id="hGun"><span class="hi">🔫</span><b>Agregar un arma nueva</b><span>Das el PBO, eliges dónde sale y qué tan rara es, y con qué cargador y accesorios. Te avisa si así no va a salir.</span></button>
-      <button class="homecard" id="hEv"><span class="hi">🎚️</span><b>Eventos de mi servidor</b><span>Prende o apaga eventos (helis, trenes, animales…) y cambia cuántos carros quieres en el mapa.</span></button>
-      <button class="homecard" id="hSnap"><span class="hi">🕰️</span><b>Fotos de mi misión</b><span>Guarda una copia de cómo está tu misión y vuelve a ella cuando quieras (ej: quitar el invierno). También deshace subidas.</span></button>
-      <button class="homecard" id="hSeason"><span class="hi">🎄</span><b>Temporada (Navidad / normal)</b><span>Prende o apaga de un golpe los items y eventos de temporada: árbol, regalos, ropa de invierno…</span></button>
-      <button class="homecard" id="hSrv"><span class="hi">🩺</span><b>Revisar mi servidor</b><span>Busca errores en tu misión y en los logs, y te explica qué pasa en español.</span></button>
+      <button class="homecard" id="hGun"><span class="hi">🔫</span><b>Agregar un arma nueva</b><span>Das el PBO, eliges dónde sale, qué tan rara es, el cargador y los accesorios.</span></button>
+      <button class="homecard" id="hVeh"><span class="hi">🚗</span><b>Poner un vehículo en el mapa</b><span>Eliges el vehículo, cuántos quieres y dónde salen. Si ya sale en el mapa, solo cambias cuántos.</span></button>
+      <button class="homecard" id="hMissing"><span class="hi">🧩</span><b>Items de mis mods sin type</b><span>Busca en tus mods (del servidor o de tu PC) los items que no tienen type y los crea con un clic.</span></button>
     </div>
+    <h2 class="hsec">🎛️ Cambiar mi servidor</h2>
+    <div class="homecards">
+      <button class="homecard" id="hLoot"><span class="hi">⚖️</span><b>Ajustar el loot en grupo</b><span>Más o menos comida, armas, munición… por categoría y zona, con el antes y después.</span></button>
+      <button class="homecard" id="hEv"><span class="hi">🎚️</span><b>Eventos de mi servidor</b><span>Prende o apaga eventos (helis, trenes, animales…) y cambia cuántos carros quieres en el mapa.</span></button>
+      <button class="homecard" id="hGear"><span class="hi">🎒</span><b>Equipo inicial</b><span>Con qué ropa y cosas aparece un jugador nuevo.</span></button>
+      <button class="homecard" id="hMsg"><span class="hi">📢</span><b>Mensajes del servidor</b><span>Bienvenida, reglas y avisos de reinicio que ven los jugadores.</span></button>
+      <button class="homecard" id="hZones"><span class="hi">☣️</span><b>Zonas contaminadas</b><span>Míralas en el mapa, cambia su tamaño o quítalas.</span></button>
+      <button class="homecard" id="hSeason"><span class="hi">🎄</span><b>Temporada (Navidad / normal)</b><span>Prende o apaga de un golpe los items y eventos de temporada.</span></button>
+    </div>
+    <h2 class="hsec">🛡️ Cuidar mi servidor</h2>
+    <div class="homecards">
+      <button class="homecard" id="hPre"><span class="hi">✅</span><b>Revisión antes de reiniciar</b><span>Revisa la misión, los .json, el log y los items sin type, y te da el visto bueno.</span></button>
+      <button class="homecard" id="hSrv"><span class="hi">🩺</span><b>Revisar mi servidor</b><span>Busca errores en tu misión y en los logs, y te explica qué pasa en español.</span></button>
+      <button class="homecard" id="hSnap"><span class="hi">🕰️</span><b>Fotos de mi misión</b><span>Guarda una copia de tu misión y vuelve a ella cuando quieras. También deshace subidas.</span></button>
+    </div>
+    <div id="hHist"></div>
     <div class="homefoot">
       <button id="hExport" class="primary">🚀 Exportar lo que hice</button>
       <span class="muted small">Trabajo actual: <b id="hJob"></b> · <span id="hStats"></span></span>

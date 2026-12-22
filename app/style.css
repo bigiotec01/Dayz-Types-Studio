@@ -208,3 +208,30 @@ input.bad{border-color:var(--bad)!important}
 .tbl td.bad{color:var(--bad);font-weight:600}
 .diss .dd pre.diff{margin-top:6px}
 .dhow{margin-top:6px;font-size:12.5px;padding:6px 8px;border-radius:5px;background:rgba(155,197,61,.08);border-left:3px solid var(--acc2)}
+/* 2.6 inicio */
+.hpanel{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:4px 0 12px}
+.htile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;min-height:74px}
+.htile .ht{font-size:12px;color:var(--muted)}
+.htile .hv{font-weight:600;font-size:14px}
+.htile.ok{border-left:3px solid var(--acc2)}.htile.bad{border-left:3px solid var(--bad)}.htile.warn{border-left:3px solid #e0b040}.htile.none{border-left:3px solid var(--line)}
+.htile button{align-self:flex-start;font-size:12px;padding:3px 9px;margin-top:auto}
+.hsearch{position:relative;margin:0 0 6px}
+.hsearch input{width:100%;font-size:15px;padding:10px 12px}
+.hsearchout{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--panel2);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4);display:none;max-height:50vh;overflow:auto}
+.hsearchout.on{display:block}
+.hsearchout button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:9px 12px}
+.hsearchout button:hover,.hsearchout button.sel{background:rgba(155,197,61,.12)}
+.hsearchout button span{display:block;font-size:11.5px;color:var(--muted)}
+h2.hsec{font-size:15px;margin:16px 0 6px;color:var(--muted);font-weight:600}
+.hhist{margin-top:14px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.hhist h3{margin:0;padding:8px 12px;font-size:14px;background:var(--panel2)}
+.hhist .hrow{display:flex;gap:10px;align-items:center;padding:7px 12px;border-top:1px solid var(--line);font-size:13px}
+.hhist .hrow .hw{flex:1}.hhist .hrow .hw span{display:block;font-size:11.5px;color:var(--muted)}
+.grow{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px solid var(--line)}
+.gslot{width:130px;flex:none;font-size:12.5px;padding-top:4px}
+.gitems{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex:1}
+.gchip{display:inline-flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:2px 4px 2px 9px;font-size:12px}
+.gchip.unk{border-color:var(--bad);color:var(--bad)}
+.gchip button{border:0;background:transparent;padding:0 4px;font-size:13px;line-height:1;color:var(--muted)}
+.gadd{width:130px;font-size:12px;padding:3px 7px}
+.okc{color:var(--acc2)}
