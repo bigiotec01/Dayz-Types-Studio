@@ -4,6 +4,7 @@
 
 - **🎒 Equipo inicial ahora lee tu ropa de inicio real**: si usas el **loadout de Expansion** (`profiles/ExpansionMod/Loadouts`, activado en SpawnSettings), te enseña lo que tiene cada parte del cuerpo y lo que va dentro de la ropa, y lo puedes cambiar, quitar o agregar. Sube con copia `.bak` al lado y se puede deshacer desde el Inicio.
 - Si tu ropa de inicio está en el **init.c** (StartingEquipSetup), también la lee y la puedes cambiar sin romper el código.
+- **☣️ Zonas contaminadas**: los círculos ahora se tocan fácil, botón 🔍 para acercar a la zona elegida (se ven separadas las que están juntas), nombres en el mapa y opción para mover una zona tocando el mapa. Los puntos verdes son los lugares seguros y no se editan.
 - Ya no dice "equipo de fábrica" cuando la ropa viene de Expansion o del init.c.
 
 ## 2.6.0

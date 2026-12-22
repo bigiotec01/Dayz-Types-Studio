@@ -2970,13 +2970,21 @@
     Z.Areas = Z.Areas || [];
     const W = /livonia|enoch/i.test(S.map) ? 12800 : 15360;
     let selI = 0;
+    let zoom = false, moveMode = false;
     const svg = () => {
       const sx = x => x / W * 600, sy = z => 600 - z / W * 600;
-      const land = /chern/i.test(S.map || 'chernarus') ? `<polygon points="${D.CHERNARUS_LAND.map(([x, z]) => `${sx(x)},${sy(z)}`).join(' ')}" fill="#26331f" stroke="#3d5230"/>` : '';
-      const towns = /chern/i.test(S.map || 'chernarus') ? D.CHERNARUS_TOWNS.map(([n, x, z]) => `<circle cx="${sx(x)}" cy="${sy(z)}" r="2" fill="#aaa"/><text x="${sx(x) + 4}" y="${sy(z) + 3}" font-size="9" fill="#999">${esc(n)}</text>`).join('') : '';
-      const areas = Z.Areas.map((a, i) => { const p = (a.Data && a.Data.Pos) || [0, 0, 0], r = Math.max(3, ((a.Data && a.Data.Radius) || 100) / W * 600); return `<circle data-z="${i}" cx="${sx(p[0])}" cy="${sy(p[2])}" r="${r}" fill="${i === selI ? 'rgba(230,200,40,.45)' : 'rgba(200,220,40,.25)'}" stroke="${i === selI ? '#ffe14a' : '#b8c82a'}" stroke-width="${i === selI ? 2 : 1}" style="cursor:pointer"><title>${esc(a.AreaName || 'Zona ' + (i + 1))}</title></circle>`; }).join('');
-      const safe = (Z.SafePositions || []).map(p => `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="1.6" fill="#5fd068"/>`).join('');
-      return `<svg viewBox="0 0 600 600" style="width:100%;max-width:520px;background:#1a2433;border-radius:6px">${land}${towns}${safe}${areas}</svg>`;
+      const cur = Z.Areas[selI], cp = cur && cur.Data && cur.Data.Pos;
+      const vb = zoom && cp ? (() => { const s = 45, x = Math.min(600 - s, Math.max(0, sx(cp[0]) - s / 2)), y = Math.min(600 - s, Math.max(0, sy(cp[2]) - s / 2)); return [x, y, s, s]; })() : [0, 0, 600, 600];
+      const k = vb[2] / 600; // en zoom todo se dibuja más fino
+      const isCh = /chern/i.test(S.map || 'chernarus');
+      const land = isCh ? `<polygon points="${D.CHERNARUS_LAND.map(([x, z]) => `${sx(x)},${sy(z)}`).join(' ')}" fill="#26331f" stroke="#3d5230" stroke-width="${k}"/>` : '';
+      const towns = isCh ? D.CHERNARUS_TOWNS.map(([n, x, z]) => `<circle cx="${sx(x)}" cy="${sy(z)}" r="${2 * k}" fill="#aaa"/><text x="${sx(x) + 4 * k}" y="${sy(z) + 3 * k}" font-size="${9 * k}" fill="#999">${esc(n)}</text>`).join('') : '';
+      const safe = (Z.SafePositions || []).map(p => `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="${1.6 * k}" fill="#5fd068" pointer-events="none"/>`).join('');
+      const areas = Z.Areas.map((a, i) => { const p = (a.Data && a.Data.Pos) || [0, 0, 0], r = Math.max(5 * k, ((a.Data && a.Data.Radius) || 100) / W * 600), on = i === selI;
+        return `<g data-z="${i}" style="cursor:pointer"><circle cx="${sx(p[0])}" cy="${sy(p[2])}" r="${Math.max(r, 11 * k)}" fill="transparent"/><circle cx="${sx(p[0])}" cy="${sy(p[2])}" r="${r}" fill="${on ? 'rgba(255,215,40,.5)' : 'rgba(200,220,40,.28)'}" stroke="${on ? '#ffe14a' : '#b8c82a'}" stroke-width="${(on ? 2.5 : 1.2) * k}"/>${on || zoom ? `<text x="${sx(p[0]) + r + 3 * k}" y="${sy(p[2]) + 3 * k}" font-size="${(zoom ? 8 : 10) * k}" fill="#ffe14a" pointer-events="none">${esc(a.AreaName || 'Zona ' + (i + 1))}</text>` : ''}<title>${esc(a.AreaName || 'Zona ' + (i + 1))}</title></g>`; }).join('');
+      return `<svg id="zSvg" viewBox="${vb.join(' ')}" style="width:100%;max-width:520px;background:#1a2433;border-radius:6px;cursor:${moveMode ? 'crosshair' : 'default'}">${land}${towns}${safe}${areas}</svg>
+        <div class="row small" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:center"><button id="zZoom">${zoom ? '🔎 Ver todo el mapa' : '🔍 Acercar a la zona elegida'}</button><label class="mcheck"><input type="checkbox" id="zMove" ${moveMode ? 'checked' : ''}> Mover la zona elegida tocando el mapa</label></div>
+        <div class="muted small" style="margin-top:4px">🟡 zonas contaminadas (toca una para elegirla) · 🟢 lugares seguros a donde el juego manda a los jugadores (no se editan aquí)</div>`;
     };
     const form = () => { const a = Z.Areas[selI]; if (!a) return '<p class="muted">No hay zonas. Agrega una.</p>'; a.Data = a.Data || {}; const p = a.Data.Pos || [0, 0, 0];
       return `<div class="wzslot"><div class="hd"><b>☣️ ${esc(a.AreaName || 'Zona ' + (selI + 1))}</b><button id="zDel">🗑 Quitar esta zona</button></div>
@@ -2986,7 +2994,7 @@
         <p class="muted small">Tipo: ${esc(a.Type || '—')}. La altura y las partículas se quedan como están.</p></div>`; };
     const b = await modal('☣️ Zonas contaminadas', `
       <div class="row" style="gap:14px;align-items:flex-start;flex-wrap:wrap"><div id="zMap" style="flex:1;min-width:300px"></div>
-      <div style="flex:1;min-width:280px"><div class="small" style="margin-bottom:6px">${Z.Areas.length} zona(s) · toca un círculo para elegirla · puntos verdes: lugares seguros a donde se mandan los jugadores</div>
+      <div style="flex:1;min-width:280px"><div class="small" style="margin-bottom:6px">${Z.Areas.length} zona(s). Elige una en la lista o tocando su círculo en el mapa.</div>
       <select id="zSel" style="width:100%">${Z.Areas.map((a, i) => `<option value="${i}">${esc(a.AreaName || 'Zona ' + (i + 1))}</option>`).join('')}</select><div id="zForm" style="margin-top:8px"></div>
       <button id="zAdd">➕ Copiar esta zona en otro lugar</button></div></div>
       <p class="muted small">Copia los valores de X y Z desde iZurvive (pestaña Eventos) o desde el juego. Los cambios se ven después de reiniciar.</p><div id="mErr" class="merr"></div>`, {
@@ -2994,12 +3002,16 @@
       onOpen: body => {
         const draw = () => { $('#zMap', body).innerHTML = svg(); $('#zForm', body).innerHTML = form(); const s = $('#zSel', body); s.innerHTML = Z.Areas.map((a, i) => `<option value="${i}" ${i === selI ? 'selected' : ''}>${esc(a.AreaName || 'Zona ' + (i + 1))}</option>`).join(''); };
         body.onclick = e => {
-          const c = e.target.closest('[data-z]'); if (c) { selI = +c.dataset.z; draw(); return; }
+          if (e.target.id === 'zZoom') { zoom = !zoom; draw(); return; }
+          const c = e.target.closest('[data-z]'); if (c && !moveMode) { selI = +c.dataset.z; draw(); return; }
+          const sv = e.target.closest('#zSvg');
+          if (sv && moveMode && Z.Areas[selI]) { const pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const q = pt.matrixTransform(sv.getScreenCTM().inverse()); const a = Z.Areas[selI]; a.Data.Pos = a.Data.Pos || [0, 0, 0]; a.Data.Pos[0] = Math.round(q.x / 600 * W); a.Data.Pos[2] = Math.round((600 - q.y) / 600 * W); draw(); return; }
           if (e.target.id === 'zDel' && Z.Areas[selI]) { Z.Areas.splice(selI, 1); selI = Math.max(0, selI - 1); draw(); }
           if (e.target.id === 'zAdd' && Z.Areas[selI]) { const cp = JSON.parse(JSON.stringify(Z.Areas[selI])); cp.AreaName = (cp.AreaName || 'Zona') + ' (copia)'; cp.Data.Pos = [cp.Data.Pos[0] + 500, cp.Data.Pos[1], cp.Data.Pos[2] + 500]; Z.Areas.push(cp); selI = Z.Areas.length - 1; draw(); }
         };
         body.onchange = e => {
           if (e.target.id === 'zSel') { selI = +e.target.value; draw(); return; }
+          if (e.target.id === 'zMove') { moveMode = e.target.checked; draw(); return; }
           const k = e.target.dataset.zk, a = Z.Areas[selI]; if (!k || !a) return;
           if (k === 'AreaName') a.AreaName = e.target.value;
           else if (k === 'x') a.Data.Pos[0] = +e.target.value || 0; else if (k === 'z') a.Data.Pos[2] = +e.target.value || 0;
