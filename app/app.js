@@ -1981,18 +1981,35 @@
     const evs = readEvents(files, order);
     const list = Object.values(evs).sort((a, b) => a.name.localeCompare(b.name));
     if (!list.length) return info('Sin eventos', '<p>No encontré eventos en tu misión (db/events.xml ni en los archivos que carga cfgeconomycore.xml).</p>');
-    const pos = {};
-    for (const m of String(mis.eventspawns || '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) pos[key(m[1])] = (m[2].match(/<pos\b/gi) || []).length;
+    // posiciones de cada evento (cfgeventspawns.xml): se pueden agregar y quitar
+    const P0 = {}, P = {}, spText = String(mis.eventspawns || '');
+    for (const m of spText.replace(/<!--(?:(?!-->)[\s\S])*?\n[\s\S]*?-->/g, '').matchAll(/<event\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/event>/gi)) {
+      const k = key(m[1]); P0[k] = [];
+      for (const q of m[2].matchAll(/<pos\b[^>]*>(?:[ \t]*<!--[^\n]*?-->)?/gi)) { const pre = m[2].slice(m[2].lastIndexOf('\n', q.index) + 1, q.index); if (pre.lastIndexOf('<!--') > pre.lastIndexOf('-->')) continue; const g = n => { const r = q[0].match(new RegExp(`\\b${n}\\s*=\\s*"(-?[\\d.]+)"`, 'i')); return r ? +r[1] : 0; }; P0[k].push({ raw: q[0], x: g('x'), z: g('z'), a: g('a') }); }
+    }
+    for (const k in P0) P[k] = P0[k].slice();
+    const pos = new Proxy({}, { get: (_, k) => (P[k] || []).length });
+    const posChanged = e => { const k = key(e.name), a = P[k] || [], b0 = P0[k] || []; return a.length !== b0.length || a.some((p, i) => p !== b0[i]); };
+    let lastA = 0;
+    const openPos = new Set(), isCh = /chern/i.test(S.map || 'chernarus');
     const E = {}; for (const e of list) E[key(e.name)] = { active: e.active, nominal: e.nominal, min: e.min, max: e.max };
     let filt = opts.q ? 'all' : 'veh', q = opts.q || '';
     const usesPos = e => e.position === 'fixed' && !/^(Animal|Ambient|Infected|Trajectory)/i.test(e.name);
-    const changed = e => { const x = E[key(e.name)]; return x.active !== e.active || x.nominal !== e.nominal || x.min !== e.min || x.max !== e.max; };
+    const changed = e => { const x = E[key(e.name)]; return x.active !== e.active || x.nominal !== e.nominal || x.min !== e.min || x.max !== e.max || posChanged(e); };
     const posTxt = e => {
-      if (!usesPos(e)) return '<span class="pos">—</span>';
+      if (!usesPos(e) && !(P[key(e.name)] || []).length) return '<span class="pos">—</span>';
       const n = pos[key(e.name)] || 0, x = E[key(e.name)];
-      if (!n) return `<span class="pos bad" title="No tiene posiciones en cfgeventspawns.xml: no sale">⚠ sin posiciones</span>`;
-      if (x.active && x.nominal > n) return `<span class="pos bad" title="Solo pueden salir tantos como posiciones">⚠ solo ${n} posiciones</span>`;
-      return `<span class="pos">${n} posiciones</span>`;
+      const lbl = !n ? '⚠ sin posiciones' : x.active && x.nominal > n ? `⚠ solo ${n} posiciones` : `📍 ${n} posiciones`;
+      return `<button class="pos posbtn ${!n || (x.active && x.nominal > n) ? 'bad' : ''}" data-posopen title="Ver, agregar o quitar ubicaciones">${lbl} ▾</button>`;
+    };
+    const posPanel = e => {
+      const k = key(e.name), L = P[k] || [], b0 = new Set(P0[k] || []);
+      return `<div class="evpos">
+        ${isCh ? `<div class="evmap" title="Toca el mapa para agregar una ubicación">${mapSvg({ points: L.map(p => ({ x: p.x, z: p.z, sel: !b0.has(p) })) })}</div>` : ''}
+        <div class="evplist"><b class="small">${L.length} ubicación(es) de ${esc(e.name)}</b>${isCh ? '<div class="muted small">Toca el mapa para agregar una. 🟡 las que ya tenías · 🔵 nuevas</div>' : ''}
+          <div class="evpl">${L.map((p, i) => `<div class="evp ${b0.has(p) ? '' : 'nw'}"><span>${i + 1}. X <b>${Math.round(p.x)}</b> · Z <b>${Math.round(p.z)}</b>${p.a ? ` · giro ${Math.round(p.a)}°` : ''}</span><button data-posdel="${i}" title="Quitar">×</button></div>`).join('') || '<div class="muted small">Sin ubicaciones: este evento no sale.</div>'}</div>
+          <div class="row" style="gap:6px;margin-top:6px"><input data-posin placeholder="X / Z  (o pega de iZurvive)" style="flex:1"><label class="small" title="Hacia dónde mira (0-360). En una pista, ponlo en la dirección de la pista.">Giro° <input type="number" data-posa min="0" max="359" step="1" value="${lastA}" style="width:60px"></label><button data-posadd>➕ Agregar</button></div>
+          <div class="muted small">En iZurvive: clic derecho en el punto → copiar, y pégalo aquí. Ponlas en suelo plano y despejado, lejos de casas y árboles, o el vehículo no sale.</div></div></div>`;
     };
     const row = e => {
       const x = E[key(e.name)];
@@ -2005,7 +2022,7 @@
           <label>Mínimo <input type="number" min="0" step="1" data-min value="${x.min}"></label>
           <label>Máximo <input type="number" min="0" step="1" data-max value="${x.max}"></label>
           <span class="muted">${e.children.map(c => `${esc(c.type)} (${c.min}–${c.max})`).join(', ') || 'sin modelos'}</span>
-        </details></div>`;
+        </details>${openPos.has(key(e.name)) ? posPanel(e) : ''}</div>`;
     };
     const counts = {}; for (const e of list) counts[evGroup(e.name)] = (counts[evGroup(e.name)] || 0) + 1;
     const b = await modal('🎚️ Eventos de mi servidor', `
@@ -2028,7 +2045,18 @@
           const n = list.filter(changed).length;
           $('#evSum', body).textContent = n ? `✏️ ${n} evento(s) cambiado(s)` : 'Sin cambios todavía.';
         };
-        body.onclick = e => { const c = e.target.closest('[data-flt]'); if (!c) return; filt = c.dataset.flt; $$('[data-flt]', body).forEach(x => x.classList.toggle('on', x === c)); draw(); };
+        const redraw = r => { const ev = evs[r.dataset.ev], open = r.querySelector('details').open; r.outerHTML = row(ev); if (open) $(`[data-ev="${CSS.escape(r.dataset.ev)}"] details`, body).open = true; const n = list.filter(changed).length; $('#evSum', body).textContent = n ? `✏️ ${n} evento(s) cambiado(s)` : 'Sin cambios todavía.'; };
+        const addPts = (r, pts) => { const k = r.dataset.ev, ai = $('[data-posa]', r); lastA = ai ? ((Math.round(+ai.value || 0) % 360) + 360) % 360 : 0; P[k] = (P[k] || []).concat(pts.map(p => ({ x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10, a: p.a || lastA }))); redraw(r); };
+        const posClick = e => {
+          const r = e.target.closest('[data-ev]'); if (!r) return false;
+          if (e.target.closest('[data-posopen]')) { const k = r.dataset.ev; openPos.has(k) ? openPos.delete(k) : openPos.add(k); redraw(r); return true; }
+          const d = e.target.closest('[data-posdel]'); if (d) { const k = r.dataset.ev; P[k] = P[k].filter((_, i) => i !== +d.dataset.posdel); redraw(r); return true; }
+          if (e.target.closest('[data-posadd]')) { const inp = $('[data-posin]', r), pts = parseCoords(inp.value); if (!pts.length) { inp.classList.add('err'); inp.placeholder = 'Escribe X / Z, ej. 4580 / 10300'; return true; } addPts(r, pts); return true; }
+          const svg = e.target.closest('svg[data-map]'); if (svg && r.querySelector('.evpos')) { addPts(r, [svgCoord(svg, e)]); return true; }
+          return false;
+        };
+        body.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('[data-posin]')) { e.preventDefault(); e.stopPropagation(); $('[data-posadd]', e.target.closest('[data-ev]')).click(); } };
+        body.onclick = e => { if (posClick(e)) return; const c = e.target.closest('[data-flt]'); if (!c) return; filt = c.dataset.flt; $$('[data-flt]', body).forEach(x => x.classList.toggle('on', x === c)); draw(); };
         $('#evQ', body).oninput = e => { q = e.target.value.trim(); if (q && filt !== 'all') { filt = 'all'; $$('[data-flt]', body).forEach(x => x.classList.toggle('on', x.dataset.flt === 'all')); } draw(); };
         const take = e => {
           const r = e.target.closest('[data-ev]'); if (!r) return null;
@@ -2039,8 +2067,9 @@
           else if (e.target.dataset.max !== undefined) x.max = v;
           return r;
         };
-        body.oninput = e => { if (e.target.id !== 'evQ') take(e); };
+        body.oninput = e => { if (e.target.id !== 'evQ' && !e.target.matches('[data-posin],[data-posa]')) take(e); };
         body.onchange = e => {
+          if (e.target.matches('[data-posin],[data-posa]')) return;
           const r = take(e); if (!r) return;
           const ev = evs[r.dataset.ev], open = r.querySelector('details').open;
           r.outerHTML = row(ev);
@@ -2054,6 +2083,30 @@
     });
     if (!b) return;
     const T = Object.assign({}, files), changes = [];
+    // ubicaciones nuevas / quitadas → cfgeventspawns.xml
+    const posEv = list.filter(posChanged);
+    if (posEv.length) {
+      if (T['cfgeventspawns.xml'] == null) return info('Falta cfgeventspawns.xml', '<p>No encontré <code>cfgeventspawns.xml</code> en tu misión, así que no puedo guardar ubicaciones.</p>');
+      let sp = T['cfgeventspawns.xml'];
+      for (const e of posEv) {
+        const k = key(e.name), L = P[k], b0 = new Set(P0[k] || []);
+        const reB = new RegExp(`([ \\t]*)<event\\s+name\\s*=\\s*"${e.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*>[\\s\\S]*?<\\/event>`, 'i');
+        const m = sp.match(reB), ind = m ? m[1] : '\t', nl = /\r\n/.test(sp) ? '\r\n' : '\n';
+        const newL = L.filter(p => !b0.has(p)).map(p => `${ind}\t<pos x="${p.x}" z="${p.z}" a="${p.a || 0}" />${nl}`).join('');
+        let blk;
+        if (m) { // solo quito las líneas quitadas y agrego las nuevas: lo demás (comentarios, orden) se queda igual
+          blk = m[0];
+          for (const p of (P0[k] || []).filter(p => !L.includes(p))) { const i = blk.indexOf(p.raw); if (i < 0) continue; const ls = blk.lastIndexOf('\n', i) + 1, le = blk.indexOf('\n', i); blk = blk.slice(0, ls) + (le < 0 ? '' : blk.slice(le + 1)); }
+          blk = blk.replace(/([ \t]*)<\/event>$/i, (all) => newL + all);
+        } else blk = `${ind}<event name="${e.name}">${nl}${newL}${ind}</event>`;
+        const before = m ? m[0] : '';
+        if (m) sp = sp.replace(m[0], blk); else sp = sp.replace(/<\/eventposdef>\s*$/i, `${blk}${nl}</eventposdef>${nl}`);
+        const added = L.filter(p => !b0.has(p)).length, gone = (P0[k] || []).filter(p => !L.includes(p)).length;
+        const d = DIAG.lineDiff(before, blk);
+        changes.push({ rel: 'cfgeventspawns.xml', head: `── ${e.name}: ${added ? `+${added} ubicación(es)` : ''}${added && gone ? ', ' : ''}${gone ? `−${gone} quitada(s)` : ''}${m ? '' : ' (evento nuevo en el archivo)'}`, del: d.del, add: d.add });
+      }
+      T['cfgeventspawns.xml'] = sp;
+    }
     for (const e of list.filter(changed)) {
       const x = E[key(e.name)];
       const r = eventEdit(e, x);

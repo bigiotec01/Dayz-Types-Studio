@@ -237,3 +237,14 @@ h2.hsec{font-size:15px;margin:16px 0 6px;color:var(--muted);font-weight:600}
 .okc{color:var(--acc2)}
 .gchip.gone{opacity:.45;text-decoration:line-through}
 .gren{background:transparent;border:0;color:inherit;font:inherit;padding:0;width:auto}
+.posbtn{background:transparent;border:1px solid var(--line);border-radius:6px;padding:3px 7px;cursor:pointer;color:var(--muted)}
+.posbtn.bad{color:var(--bad);border-color:var(--bad)}
+.evpos{grid-column:1/5;display:flex;gap:12px;flex-wrap:wrap;padding:8px 0 4px}
+.evmap{width:300px;max-width:100%;cursor:crosshair;border-radius:6px;overflow:hidden;background:#1a2433}
+.evmap svg{display:block;width:100%;height:auto}
+.evplist{flex:1;min-width:240px}
+.evpl{max-height:190px;overflow:auto;margin-top:4px}
+.evp{display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:2px 4px;border-bottom:1px solid var(--line)}
+.evp.nw{color:#7fc3f0}
+.evp button{border:0;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
+input.err{border-color:var(--bad)}

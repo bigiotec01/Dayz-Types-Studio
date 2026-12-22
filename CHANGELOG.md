@@ -1,5 +1,9 @@
 # Cambios
 
+## 2.6.2
+
+- **📍 Ubicaciones en Eventos de mi servidor**: en cada evento (por ejemplo las avionetas) toca **📍 N posiciones** para ver sus lugares en el mapa, agregar uno nuevo tocando el mapa o pegando las coordenadas de iZurvive (con giro opcional, útil en pistas) y quitar los que no quieras. Solo cambia esas líneas de `cfgeventspawns.xml`; tus comentarios y lo demás se quedan igual.
+
 ## 2.6.1
 
 - **🎒 Equipo inicial ahora lee tu ropa de inicio real**: si usas el **loadout de Expansion** (`profiles/ExpansionMod/Loadouts`, activado en SpawnSettings), te enseña lo que tiene cada parte del cuerpo y lo que va dentro de la ropa, y lo puedes cambiar, quitar o agregar. Sube con copia `.bak` al lado y se puede deshacer desde el Inicio.
