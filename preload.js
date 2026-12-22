@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('dzapi', {
   pickJsonFolder: () => ipcRenderer.invoke('pick-json-folder'),
   vanillaTypes: (map) => ipcRenderer.invoke('vanilla-types', map),
   scanMods: () => ipcRenderer.invoke('scan-mods'),
+  srvMods: () => ipcRenderer.invoke('srv-mods'),
+  srvScanMods: (mods) => ipcRenderer.invoke('srv-scan-mods', mods),
   pickLog: () => ipcRenderer.invoke('pick-log'),
   snapList: () => ipcRenderer.invoke('snap-list'),
   snapCreate: (src, name) => ipcRenderer.invoke('snap-create', src, name),

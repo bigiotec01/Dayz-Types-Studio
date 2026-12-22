@@ -1,3 +1,4 @@
+const PBO = require('./pbo');
 // Conexión FTP al servidor (Pingperfect u otro host). Sin dependencias de Electron para poder probarlo aparte.
 const ftp = require('basic-ftp');
 const fs = require('fs');
@@ -61,6 +62,21 @@ function session(cfg) {
     }
     throw last;
   };
+  // solo un pedazo del archivo (para leer el encabezado y la configuración de un PBO sin bajarlo entero)
+  S.readRange = async (remote, start, len) => {
+    let last;
+    for (let i = 0; i < 4; i++) {
+      const chunks = []; let got = 0, done = false;
+      const c = await S.open();
+      const w = new Writable({ write(ch, e, cb) { if (!done) { chunks.push(ch); got += ch.length; if (got >= len) { done = true; try { c.close(); } catch (_) { } } } cb(); } });
+      try { await c.downloadTo(w, remote, start); }
+      catch (e) { last = e; }
+      if (done || (got > 0 && !last)) { S.reset(); return Buffer.concat(chunks).subarray(0, len); }
+      if (last && !transient(last)) throw last;
+      S.reset(); await sleep(700 * (i + 1));
+    }
+    throw last || new Error('No pude leer ' + remote);
+  };
   S.write = async (local, remote) => {
     const size = fs.statSync(local).size;
     let last;
@@ -116,6 +132,10 @@ function sftpSession(cfg) {
     b = Buffer.isBuffer(b) ? b : Buffer.from(b);
     if (size != null && b.length !== size - startAt) { const e = new Error(`ECONNRESET: llegó incompleto ${remote}`); e.code = 'ECONNRESET'; throw e; }
     return b;
+  });
+  S.readRange = (remote, start, len) => S.retry(async c => {
+    let b = await c.get(remote, undefined, { readStreamOptions: { start, end: start + len - 1 } });
+    return Buffer.isBuffer(b) ? b : Buffer.from(b);
   });
   S.write = (local, remote) => S.retry(async c => {
     await c.put(local, remote);
@@ -350,6 +370,46 @@ async function getLog(cfg, name, maxBytes = 24 * 1024 * 1024) {
   });
 }
 
+// ---------- mods del servidor (carpetas @… junto a mpmissions) ----------
+function serverRoot(cfg) {
+  const mp = String(cfg.missionPath || ''), i = mp.toLowerCase().lastIndexOf('/mpmissions');
+  return i > 0 ? mp.slice(0, i) : (i === 0 ? '/' : null);
+}
+async function listMods(cfg) {
+  const root = serverRoot(cfg);
+  if (!root) throw new Error('No sé dónde está la carpeta del servidor: la carpeta de la misión debe estar dentro de "mpmissions".');
+  return withClient(cfg, async S => {
+    const mods = [];
+    for (const d of (await S.list(root)).filter(f => f.isDirectory && f.name.startsWith('@')).slice(0, 100)) {
+      let ad = null; try { ad = (await S.list(rjoin(root, d.name))).find(f => f.isDirectory && f.name.toLowerCase() === 'addons'); } catch (_) { }
+      let pbos = [];
+      if (ad) try { pbos = (await S.list(rjoin(root, d.name, ad.name))).filter(f => f.isFile && /\.pbo$/i.test(f.name)); } catch (_) { }
+      mods.push({ name: d.name, addons: ad ? ad.name : null, pbos: pbos.length, bytes: pbos.reduce((a, f) => a + (f.size || 0), 0) });
+    }
+    return { root, mods };
+  });
+}
+async function scanMods(cfg, names, onProgress) {
+  const root = serverRoot(cfg);
+  return withClient(cfg, async S => {
+    const list = [], pbos = [], errors = [];
+    for (const m of names) {
+      try {
+        const ad = (await S.list(rjoin(root, m))).find(f => f.isDirectory && f.name.toLowerCase() === 'addons');
+        if (!ad) { errors.push(m + ': no tiene carpeta addons'); continue; }
+        for (const f of (await S.list(rjoin(root, m, ad.name))).filter(f => f.isFile && /\.pbo$/i.test(f.name))) list.push({ rel: m + '/' + ad.name + '/' + f.name, size: f.size });
+      } catch (e) { errors.push(m + ': ' + e.message); }
+    }
+    for (let i = 0; i < list.length && i < 600; i++) {
+      const f = list[i];
+      try { pbos.push(Object.assign({ pbo: f.rel }, await PBO.configsFrom(f.size, (off, len) => S.readRange(rjoin(root, f.rel), off, len)))); }
+      catch (e) { errors.push(f.rel.split('/').pop() + ': ' + e.message); }
+      if (onProgress) onProgress(i + 1, list.length, f.rel.split('/').pop());
+    }
+    return { root: root + ' (' + names.join(', ') + ')', pbos, errors };
+  });
+}
+
 // lee los .json de una carpeta dentro de la carpeta de logs/profiles (ej. ExpansionMod/Loadouts)
 async function getProfileJson(cfg, sub) {
   if (!/^[\w./ -]+$/.test(sub) || sub.split('/').includes('..')) throw new Error('Ruta inválida');
@@ -365,4 +425,4 @@ async function getProfileJson(cfg, sub) {
   });
 }
 
-module.exports = { gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };
+module.exports = { listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };

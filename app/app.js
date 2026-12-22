@@ -2539,9 +2539,33 @@
     if (!(window.dzapi && window.dzapi.scanMods)) return info('Items sin type', '<p>Esto funciona en la app de escritorio.</p>');
     const M = await toolMission('🧩 Items sin type: primero tu misión');
     if (!M) return;
-    await info('🧩 Items sin type', '<p>Ahora elige la <b>carpeta de tus mods</b> (por ejemplo <code>@LatinosZ</code>). Leo todos sus PBO y busco los items que no tienen type en tu misión.</p><p class="muted small">Solo leo la parte de configuración de cada PBO: no se cambia nada.</p>');
-    const r = await withBusy('Leyendo los PBO de tus mods…', () => window.dzapi.scanMods());
-    if (!r || !r.ok) { if (r && r.error) await info('No pude leer esa carpeta', `<p>${esc(r.error)}</p>`); return; }
+    await loadSrv();
+    const canSrv = srvReady() && srv.missionPath && window.dzapi.srvMods;
+    const b0 = await modal('🧩 ¿Dónde están tus mods?', `
+      <p class="small">Leo los PBO de tus mods (solo la parte de configuración, sin bajar modelos ni texturas) y busco los items que no tienen type en tu misión. No se cambia nada.</p>
+      <div class="mlist"><label class="mcheck"><input type="radio" name="mtSrc" value="srv" ${canSrv ? 'checked' : 'disabled'}> ☁️ <b>En mi servidor</b> (las carpetas @… junto a mpmissions)</label>
+      <label class="mcheck"><input type="radio" name="mtSrc" value="pc" ${canSrv ? '' : 'checked'}> 📁 En una carpeta de mi PC (ej. @LatinosZ)</label></div>`, { okText: 'Seguir' });
+    if (!b0) return;
+    let r;
+    if ($('input[name=mtSrc]:checked', b0).value === 'srv') {
+      const L = await withBusy('Buscando los mods de tu servidor…', () => window.dzapi.srvMods());
+      if (!L || !L.ok) return info('No pude ver los mods', `<p>${esc((L && L.error) || 'Error')}</p>`);
+      if (!L.mods.length) return info('Sin mods', `<p>No encontré carpetas <code>@…</code> en <code>${esc(L.root)}</code>.</p>`);
+      const mine = m => /latin|^@lz/i.test(m.name);
+      const bm = await modal('☁️ ¿Qué mods reviso?', `
+        <p class="small">Estos son los mods de tu servidor (<code>${esc(L.root)}</code>). Marca los que quieres revisar. Los tuyos ya vienen marcados; los mods grandes del Workshop (Expansion, etc.) normalmente ya traen sus types.</p>
+        <div class="evlist" style="max-height:46vh">${L.mods.map(m => `<label class="evrow" style="grid-template-columns:30px 1fr 160px;cursor:pointer"><input type="checkbox" data-mod="${esc(m.name)}" ${m.pbos && (mine(m) || L.mods.length <= 3) ? 'checked' : ''} ${m.pbos ? '' : 'disabled'}><b>${esc(m.name)}</b><span class="small muted">${m.pbos ? `${m.pbos} PBO · ${fmtMB(m.bytes)}` : 'sin addons'}</span></label>`).join('')}</div>
+        <p class="muted small">Solo bajo el encabezado y el config de cada PBO: unos pocos KB por archivo aunque el mod pese GB.</p><div id="mErr" class="merr"></div>`, {
+        wide: true, okText: 'Revisar',
+        validate: body => $$('[data-mod]:checked', body).length ? null : 'Marca al menos un mod.'
+      });
+      if (!bm) return;
+      const pick = $$('[data-mod]:checked', bm).map(x => x.dataset.mod);
+      r = await withBusy('Leyendo la configuración de los PBO en tu servidor…', () => window.dzapi.srvScanMods(pick));
+    } else {
+      r = await withBusy('Leyendo los PBO de tus mods…', () => window.dzapi.scanMods());
+    }
+    if (!r || !r.ok) { if (r && r.error) await info('No pude leer los mods', `<p>${esc(r.error)}</p>`); return; }
     if (!r.pbos.length) return info('Sin PBO', `<p>No encontré archivos .pbo en <code>${esc(r.root)}</code>. Elige la carpeta del mod (la que tiene <code>addons</code> adentro).</p>`);
     const known = new Set();
     for (const rel of M.order.types) for (const m of String(M.files[rel] || '').matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) known.add(key(m[1]));

@@ -1,5 +1,9 @@
 # Cambios
 
+## 2.5.1
+
+- **🧩 Items sin type ahora también lee los mods directo de tu servidor** (☁️): ve tus carpetas `@…` junto a mpmissions, eliges cuáles revisar y lee por SFTP/FTP solo el encabezado y el config de cada PBO (unos KB por archivo, sin bajar modelos ni texturas). También sigue funcionando con una carpeta de tu PC.
+
 ## 2.5.0: items de mis mods sin type
 
 - **🧩 Items de mis mods sin type** (pestaña 7. Servidor → Más herramientas):
