@@ -365,6 +365,16 @@
 
   function itemsFromPbo(buffer, pboName) {
     const pbo = parsePbo(buffer);
+    return itemsFromConfigFiles(pbo.files, pboName, pbo.prefix);
+  }
+  // entries: [{ name, method, origSize, data }] (solo los config de un PBO, leídos por la app de escritorio)
+  function itemsFromConfigEntries(entries, pboName, prefix) {
+    const files = {};
+    for (const e of entries) files[e.name] = (e.method === 0x43707273 && e.origSize && e.origSize !== e.data.length) ? lzssDecompress(e.data, e.origSize) : e.data;
+    return itemsFromConfigFiles(files, pboName, prefix);
+  }
+  function itemsFromConfigFiles(files, pboName, prefix) {
+    const pbo = { files, prefix: prefix || '' };
     const out = [];
     const logs = [];
     const allClasses = [], allPatches = [];
@@ -389,7 +399,7 @@
     return { items: out, logs, prefix: pbo.prefix, classes: allClasses, patches: allPatches };
   }
 
-  const api = { parsePbo, parseRap, parseConfigCpp, extractItems, itemsFromPbo, collectClasses, classifyChain, lzssDecompress };
+  const api = { parsePbo, parseRap, parseConfigCpp, extractItems, itemsFromPbo, itemsFromConfigEntries, collectClasses, classifyChain, lzssDecompress };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DZParsers = api;
 })(this);

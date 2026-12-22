@@ -315,6 +315,68 @@ ipcMain.handle('pick-json-folder', async (e) => {
   for (const f of fs.readdirSync(r.filePaths[0]).filter(n => /\.json$/i.test(n)).slice(0, 300)) { const p = path.join(r.filePaths[0], f); if (fs.statSync(p).size < 4 * 1024 * 1024) files[f] = fs.readFileSync(p, 'utf8'); }
   return { ok: true, found: true, dir: r.filePaths[0], files };
 });
+// ---------- Items sin type: leer solo los config.bin/config.cpp de los PBO de una carpeta de mods ----------
+// No se lee el PBO entero (pueden pesar cientos de MB): solo su encabezado y los configs.
+function pboConfigs(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    let buf = Buffer.alloc(Math.min(size, 1 << 20)), got = fs.readSync(fd, buf, 0, buf.length, 0);
+    for (;;) { // leer el encabezado completo (crece si el PBO tiene muchos archivos)
+      try { const h = parseHeader(buf.subarray(0, got)); if (h) { return readCfgs(h); } } catch (e) { if (e.message !== 'more') throw e; }
+      if (got >= size || got >= 32 << 20) throw new Error('Encabezado del PBO inválido');
+      const nb = Buffer.alloc(Math.min(size, buf.length * 2)); buf.copy(nb, 0, 0, got); got += fs.readSync(fd, nb, got, nb.length - got, got); buf = nb;
+    }
+    function parseHeader(b) {
+      let pos = 0, first = true; const entries = [], props = {};
+      const z = () => { const e = b.indexOf(0, pos); if (e < 0) throw new Error('more'); const s = b.toString('latin1', pos, e); pos = e + 1; return s; };
+      for (;;) {
+        const name = z(); if (pos + 20 > b.length) throw new Error('more');
+        const method = b.readUInt32LE(pos), orig = b.readUInt32LE(pos + 4), dsize = b.readUInt32LE(pos + 16); pos += 20;
+        if (name === '') {
+          if (first && method === 0x56657273) { for (;;) { const k = z(); if (k === '') break; props[k] = z(); } first = false; continue; }
+          return { entries, props, dataStart: pos };
+        }
+        first = false; entries.push({ name: name.replace(/\\/g, '/'), method, orig, dsize });
+      }
+    }
+    function readCfgs(h) {
+      let off = h.dataStart; const out = [];
+      for (const e of h.entries) {
+        if (/(^|\/)config\.(bin|cpp)$/i.test(e.name) && e.dsize < 64 << 20) {
+          const d = Buffer.alloc(e.dsize); fs.readSync(fd, d, 0, e.dsize, off);
+          out.push({ name: e.name, method: e.method, origSize: e.orig, data: new Uint8Array(d) });
+        }
+        off += e.dsize;
+      }
+      return { prefix: h.props.prefix || '', entries: out };
+    }
+  } finally { fs.closeSync(fd); }
+}
+ipcMain.handle('scan-mods', async (e) => {
+  try {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta de tus mods (ej. @LatinosZ) — se leen todos sus PBO', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    const root = r.filePaths[0], pbos = [], stack = [[root, 0]];
+    while (stack.length && pbos.length < 400) {
+      const [d, depth] = stack.pop();
+      let ls = []; try { ls = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+      for (const f of ls) {
+        const p = path.join(d, f.name);
+        if (f.isDirectory() && depth < 4 && !/^(storage_|\.)/i.test(f.name)) stack.push([p, depth + 1]);
+        else if (f.isFile() && /\.pbo$/i.test(f.name)) pbos.push(p);
+      }
+    }
+    const out = [], errors = [];
+    pbos.forEach((p, i) => {
+      try { out.push(Object.assign({ pbo: path.relative(root, p).replace(/\\/g, '/') }, pboConfigs(p))); }
+      catch (err) { errors.push(path.basename(p) + ': ' + err.message); }
+      try { e.sender.send('progress', { n: i + 1, t: pbos.length, rel: path.basename(p) }); } catch (_) { }
+    });
+    return { ok: true, root, pbos: out, errors };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
 // types.xml vanilla de Bohemia (para comparar). Solo se baja de esta dirección fija y se guarda 7 días.
 const VANILLA_MAPS = { chernarus: 'dayzOffline.chernarusplus', livonia: 'dayzOffline.enoch', sakhal: 'dayzOffline.sakhal' };
 ipcMain.handle('vanilla-types', async (e, map) => { try {

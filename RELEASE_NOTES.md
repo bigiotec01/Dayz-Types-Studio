@@ -1,16 +1,9 @@
-## DayZ Types Studio 2.4.2 — más herramientas en Servidor
+## DayZ Types Studio 2.5: items de mis mods sin type
 
-- 🔍 **Buscar un item en mi misión**: dónde está su type (y si está repetido), su spawnable, presets y eventos.
-- 🤖 **Revisar los bots de Expansion**: armas peligrosas en sus loadouts, archivos rotos y nombres mal escritos.
-- 🧾 **Log de admin (.ADM)**: jugadores, muertes PvP (con arma y distancia), muertes a más de 600 m y desarmes de bases.
-- ⚖️ **Comparar con vanilla**: qué cambiaste, qué es de mods y cuánto loot hay por categoría comparado con el original.
-- ⏱️ **Vigilar el servidor**: te avisa de errores nuevos, crashes y reinicios mientras la app está abierta.
-- 📋 **cfggameplay.json y otros .json**: si tienen un error de formato, te dice la línea exacta (el servidor los ignoraría completos).
-- 🔧 Cada aviso del log dice **qué hacer**, y al leer el log del servidor la app baja tu misión sola para poder ofrecerte arreglos.
-- 🚗 **Vehículos que no salen**: te dice por qué (posiciones, type, lugar tapado) y lo arregla si se puede.
-- 🛠 Los arreglos que ya están hechos no se vuelven a ofrecer, y ya no sale "Marca al menos un arreglo" sin razón.
+- 🧩 **Items de mis mods sin type**: eliges la carpeta de tus mods (ej. `@LatinosZ`), la app lee todos sus PBO y te dice qué items no tienen type (y por eso nunca salen). Con un clic les crea el type en `db/` y lo registra en `cfgeconomycore.xml`. Antes de subir te enseña todo.
+- Incluye todo lo de la 2.4: buscar items, revisar los bots de Expansion, log de admin, comparar con vanilla, vigilar el servidor, revisar los .json y "🔧 Qué hacer" en cada aviso del log.
 
-**Descarga:** `DayZTypesStudio-Setup-2.4.2.exe` (instalador) o `DayZTypesStudio-Portable-2.4.2.exe`.
+**Descarga:** `DayZTypesStudio-Setup-2.5.0.exe` (instalador) o `DayZTypesStudio-Portable-2.5.0.exe`.
 > SmartScreen puede avisar porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
 
 Todos los cambios están en [CHANGELOG.md](CHANGELOG.md).

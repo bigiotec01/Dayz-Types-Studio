@@ -1,5 +1,15 @@
 # Cambios
 
+## 2.5.0: items de mis mods sin type
+
+- **🧩 Items de mis mods sin type** (pestaña 7. Servidor → Más herramientas):
+  1. Eliges la carpeta de tus mods (por ejemplo `@LatinosZ`).
+  2. La app lee todos sus PBO (solo la parte de configuración, así que es rápido aunque pesen mucho) y los compara con los types de tu misión.
+  3. Te lista los items que **no tienen type** (que por eso nunca salen), agrupados por PBO, con el type que propone para cada uno: categoría, cantidad y zonas según lo que es.
+  4. Marcas los que quieres y la app crea un trabajo nuevo con esos types y abre Exportar. Ahí se crea el archivo en `db/` y se registra en `cfgeconomycore.xml`. Antes de subir te enseña todo.
+  - No lista lo que no es loot: edificios, animales, zombis, versiones "ruined" o "hologram", clases base.
+  - El log del servidor no avisa cuando a un item le falta el type: esta es la forma de encontrarlos.
+
 ## 2.4.2
 
 - "🔧 Qué hacer" ya no dice "error de un mod" cuando el error es del propio DayZ (por ejemplo el NULL pointer del casco Mich2001).

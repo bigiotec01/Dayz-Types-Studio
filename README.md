@@ -28,7 +28,7 @@ Al abrirla te pregunta **¿Qué quieres hacer?**:
 - 🎄 **Temporada (Navidad / normal)**: prende o apaga de un golpe los items y eventos de temporada.
 
 En **7. Servidor → 🧰 Más herramientas**:
-- 🔍 Buscar un item en toda la misión · 🤖 Revisar los loadouts de los bots de Expansion · 🧾 Leer el log de admin (.ADM) · ⚖️ Comparar tu economía con vanilla · ⏱️ Vigilar el servidor (avisa de errores nuevos, crashes y reinicios).
+- 🧩 Encontrar los items de tus mods que no tienen type y crearlos con un clic · 🔍 Buscar un item en toda la misión · 🤖 Revisar los loadouts de los bots de Expansion · 🧾 Leer el log de admin (.ADM) · ⚖️ Comparar tu economía con vanilla · ⏱️ Vigilar el servidor (avisa de errores nuevos, crashes y reinicios).
 - 🩺 **Revisar mi servidor**
 
 La app **te avisa si un item no va a salir** (por ejemplo zona contaminada con tier, o una zona sin edificios en tu mapa) y cuando un evento le pide a una caja más loot del que le cabe, y lo arregla con un clic.

@@ -2532,6 +2532,64 @@
     });
   }
 
+  // 🧩 items de mis mods que no tienen type
+  const NON_LOOT_BASE = /^(house|housenodestruct|building|buildingsuper|dz_lightai|animalbase|animal_base|dayzanimal|zombiebase|dayzinfected|survivorbase|man|dayzplayer|static|staticobject|crashbase|inventory_base_hidden)$/i;
+  const NON_LOOT_NAME = /^(land_|static_|staticobj_|wreck_|proxy|plant_|tree_|bush_)|(_ruined|_destroyed|_hologram|_preview|_placing|_proxy|_dummy|_base)$/i;
+  async function toolMissingTypes() {
+    if (!(window.dzapi && window.dzapi.scanMods)) return info('Items sin type', '<p>Esto funciona en la app de escritorio.</p>');
+    const M = await toolMission('🧩 Items sin type: primero tu misión');
+    if (!M) return;
+    await info('🧩 Items sin type', '<p>Ahora elige la <b>carpeta de tus mods</b> (por ejemplo <code>@LatinosZ</code>). Leo todos sus PBO y busco los items que no tienen type en tu misión.</p><p class="muted small">Solo leo la parte de configuración de cada PBO: no se cambia nada.</p>');
+    const r = await withBusy('Leyendo los PBO de tus mods…', () => window.dzapi.scanMods());
+    if (!r || !r.ok) { if (r && r.error) await info('No pude leer esa carpeta', `<p>${esc(r.error)}</p>`); return; }
+    if (!r.pbos.length) return info('Sin PBO', `<p>No encontré archivos .pbo en <code>${esc(r.root)}</code>. Elige la carpeta del mod (la que tiene <code>addons</code> adentro).</p>`);
+    const known = new Set();
+    for (const rel of M.order.types) for (const m of String(M.files[rel] || '').matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) known.add(key(m[1]));
+    const all = {}, logs = [...(r.errors || [])];
+    for (const p of r.pbos) {
+      let res; try { res = P.itemsFromConfigEntries(p.entries, p.pbo, p.prefix); } catch (e) { logs.push(p.pbo + ': ' + e.message); continue; }
+      for (const it of res.items) if (!all[key(it.name)]) all[key(it.name)] = Object.assign(it, { pbo: p.pbo });
+    }
+    const items = Object.values(all);
+    const isLoot = it => !NON_LOOT_NAME.test(it.name) && !(it.chain || []).some(c => NON_LOOT_BASE.test(c));
+    const missing = items.filter(it => isLoot(it) && !known.has(key(it.name))).sort((a, b) => a.pbo.localeCompare(b.pbo) || a.name.localeCompare(b.name));
+    const withType = items.filter(it => isLoot(it) && known.has(key(it.name))).length;
+    if (!missing.length) return info('✔ Todo tiene type', `<p>Revisé <b>${r.pbos.length} PBO</b> de <code>${esc(r.root)}</code>: ${items.length} clases, ${withType} items de loot, y <b>todos ya tienen type</b> en tu misión.</p>${logs.length ? `<details><summary class="muted small">Avisos (${logs.length})</summary><ul class="small">${logs.map(l => `<li>${esc(l)}</li>`).join('')}</ul></details>` : ''}`);
+    const sug = it => { try { return D.suggestType(it).type; } catch (_) { return null; } };
+    const byPbo = {};
+    for (const it of missing) (byPbo[it.pbo] = byPbo[it.pbo] || []).push(it);
+    const sel = new Set(missing.map(it => key(it.name)));
+    const b = await modal('🧩 Items de tus mods sin type', `
+      <p class="small">Revisé <b>${r.pbos.length} PBO</b> de <code>${esc(r.root)}</code>. <b>${missing.length} item(s) no tienen type</b> en tu misión, así que <b>nunca salen</b> como loot (ni los puede manejar la economía). ${withType} ya tienen.</p>
+      <p class="small">Marca los que quieres y te creo sus types con valores sugeridos según lo que son (los puedes cambiar después en la pestaña 2. Types). Se hace un trabajo nuevo y luego eliges en Exportar el archivo de <code>db/</code> y se registra en <code>cfgeconomycore.xml</code>. Antes de subir te enseño todo.</p>
+      <div class="row" style="gap:6px;margin:4px 0"><button id="mtAll" class="small">Marcar todos</button><button id="mtNone" class="small">Ninguno</button></div>
+      <div class="evlist" style="max-height:48vh">${Object.entries(byPbo).map(([pb, l]) => `<div class="evrow" style="grid-template-columns:1fr;background:var(--panel2)"><b>📦 ${esc(pb)}</b></div>${l.map(it => { const t = sug(it); return `<label class="evrow" style="grid-template-columns:30px 1fr 220px;cursor:pointer"><input type="checkbox" data-mt="${esc(key(it.name))}" checked><div class="nm"><b>${esc(it.name)}</b><span>${esc(D.KIND_ES[it.kind] || it.kind)}${it.displayName && !/^[$#]/.test(it.displayName) ? ' · ' + esc(it.displayName) : ''}</span></div><span class="small muted">${t ? `${esc(t.category || '—')} · ${t.nominal} en el mapa · ${t.usage.length ? esc(t.usage.map(u => D.USAGE_ES[u] || u).join(', ')) : 'todas las zonas'}` : ''}</span></label>`; }).join('')}`).join('')}</div>
+      ${logs.length ? `<details><summary class="muted small">Avisos al leer (${logs.length})</summary><ul class="small">${logs.slice(0, 50).map(l => `<li>${esc(l)}</li>`).join('')}</ul></details>` : ''}
+      <div id="mErr" class="merr"></div>`, {
+      wide: true, okText: 'Crear sus types →',
+      onOpen: body => {
+        body.onchange = e => { const k = e.target.dataset.mt; if (k) e.target.checked ? sel.add(k) : sel.delete(k); };
+        body.onclick = e => {
+          if (e.target.id === 'mtAll' || e.target.id === 'mtNone') { const on = e.target.id === 'mtAll'; $$('[data-mt]', body).forEach(c => { c.checked = on; on ? sel.add(c.dataset.mt) : sel.delete(c.dataset.mt); }); }
+        };
+      },
+      validate: () => sel.size ? null : 'Marca al menos un item.'
+    });
+    if (!b) return;
+    // trabajo nuevo, para no mezclar con otros
+    const folder = (r.root.split(/[\\/]/).filter(Boolean).pop() || 'mods').replace(/^@+/, '').replace(/[^A-Za-z0-9_ -]+/g, '') || 'mods';
+    let name = 'Sin type ' + folder, n = 2;
+    while (jobs.list.some(j => j.name === name)) name = `Sin type ${folder} (${n++})`;
+    const id = 'j' + Date.now();
+    jobs.list.push({ id, name, updated: Date.now() }); saveJobs();
+    switchJob(id);
+    for (const it of missing) if (sel.has(key(it.name))) addItem(it, { isNew: true, suggest: true });
+    save();
+    log(`🧩 ${sel.size} item(s) sin type agregados con valores sugeridos (de ${folder}).`);
+    toast(`Trabajo "${name}" con ${sel.size} item(s)`);
+    await exportWizard();
+  }
+
   // ⏱️ vigilar el servidor
   const WATCH = { on: false, timer: null, rpt: null, crash: null, seen: null, last: null, busy: false };
   async function watchTick() {
@@ -2574,6 +2632,7 @@
     else $('#watchSt').textContent = '';
   }
   $('#tFind').onclick = () => toolFind();
+  $('#tMissing').onclick = () => toolMissingTypes();
   $('#tBots').onclick = () => toolBots();
   $('#tAdm').onclick = () => toolAdm();
   $('#tVan').onclick = () => toolVanilla();
