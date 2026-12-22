@@ -168,3 +168,21 @@ test('vehículos que no salen: pocas posiciones → bajar cuántos; sin type →
   assert.match(DIAG.howFor({ group: 'Errores de script', sev: 'err', detail: '' }), /mod/);
   assert.equal(DIAG.loadoutCheck({ a: '{"ClassName":"WEAPON","Items":[{"ClassName":"Nada"}]}' }, { known: () => false }).unknown.map(u => u.cls).join(), 'Nada');
 });
+
+test('init.c: lee la ropa de inicio y la cambia sin romper el código', () => {
+  const t = fs.readFileSync(path.join(__dirname, 'init_sample.c'), 'utf8');
+  const known = n => ['Apple', 'Pear', 'Plum', 'BandageDressing', 'BakedBeansCan', 'BomberJacket_Black', 'Jeans_Black'].includes(n);
+  const g = DIAG.initGear(t, known);
+  assert.ok(g.found);
+  assert.deepEqual(g.items.map(i => i.name), ['BomberJacket_Black', 'Jeans_Black', 'BandageDressing', 'Apple', 'Pear', 'Plum', 'BakedBeansCan']);
+  assert.ok(!g.items.some(i => i.name === 'M4A1'), 'lo comentado no cuenta');
+  assert.ok(!g.items.find(i => i.name === 'Apple').removable, 'lo de una lista no se quita');
+  const jeans = g.items.find(i => i.name === 'Jeans_Black'), pear = g.items.find(i => i.name === 'Pear');
+  const out = DIAG.initGearApply(t, g, { rename: { [pear.pos]: 'Orange' }, remove: [jeans.pos], add: ['Canteen'] });
+  assert.match(out, /\{"Apple", "Orange", "Plum"\}/);
+  assert.match(out, /^\/\/\t\tplayer\.GetInventory\(\)\.CreateInInventory\("Jeans_Black"\);/m);
+  assert.match(out, /player\.GetInventory\(\)\.CreateInInventory\("Canteen"\); \/\/ DayZ Types Studio\n\t\}/);
+  const g2 = DIAG.initGear(out, known);
+  assert.equal(g2.items.filter(i => i.name === 'Jeans_Black').length, 0);
+  assert.equal((out.match(/\{/g) || []).length, (out.match(/\}/g) || []).length);
+});

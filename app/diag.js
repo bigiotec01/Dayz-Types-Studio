@@ -796,5 +796,66 @@
     return HOW[i.group] || 'No se arregla desde tus XML. Si el juego funciona bien, puedes ignorarlo.';
   }
 
-  window.DIAG = { analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
+  // ---- ropa de inicio escrita en el init.c (StartingEquipSetup y parecidas) ----
+  // Devuelve los items que el init.c le crea al jugador, con lo necesario para cambiarlos, quitarlos o agregar.
+  function codeMask(t) { // marca qué posiciones son código (1), string (2) o comentario (0)
+    const m = new Uint8Array(t.length); let i = 0;
+    while (i < t.length) {
+      if (t[i] === '/' && t[i + 1] === '/') { while (i < t.length && t[i] !== '\n') m[i++] = 0; continue; }
+      if (t[i] === '/' && t[i + 1] === '*') { const e = t.indexOf('*/', i + 2); const j = e < 0 ? t.length : e + 2; while (i < j) m[i++] = 0; continue; }
+      if (t[i] === '"') { m[i++] = 2; while (i < t.length && t[i] !== '"' && t[i] !== '\n') { if (t[i] === '\\') m[i++] = 2; m[i++] = 2; } if (i < t.length) m[i++] = 2; continue; }
+      m[i++] = 1;
+    }
+    return m;
+  }
+  function initGear(text, known) {
+    const t = String(text || ''); if (!t) return null;
+    const mask = codeMask(t), funcs = [];
+    const re = /\b(\w+)\s*\(([^()]*)\)\s*\{/g; let m;
+    while ((m = re.exec(t))) {
+      if (!mask[m.index] || /^(if|for|foreach|while|switch|else|return|class|modded)$/.test(m[1])) continue;
+      if (funcs.some(f => m.index > f.open && m.index < f.close)) continue;
+      const open = m.index + m[0].length - 1; let d = 0, close = -1;
+      for (let i = open; i < t.length; i++) { if (mask[i] !== 1) continue; if (t[i] === '{') d++; else if (t[i] === '}' && !--d) { close = i; break; } }
+      if (close < 0) continue;
+      funcs.push({ name: m[1], params: m[2], open, close });
+    }
+    const gearF = funcs.filter(f => f.name === 'StartingEquipSetup' || /CreateInInventory|CreateAttachment/.test(t.slice(f.open, f.close)) && f.name !== 'main');
+    if (!gearF.length) return { found: false, funcs: funcs.map(f => f.name) };
+    const items = [];
+    for (const f of gearF) {
+      const sre = /"([A-Za-z][A-Za-z0-9_]{2,})"/g; sre.lastIndex = f.open; let s;
+      while ((s = sre.exec(t)) && s.index < f.close) {
+        if (mask[s.index] !== 2 || (s.index > 0 && mask[s.index - 1] === 2)) continue;
+        const before = t.slice(Math.max(f.open, s.index - 60), s.index);
+        const isCreate = /(CreateInInventory|CreateAttachment|CreateInCargo|SpawnEntityOnGroundPos|CreateObject(Ex)?)\s*\(\s*$/.test(before);
+        if (/(FindAttachmentBySlotName|GetAttachmentFromSlot|IsKindOf|GetType\(\)\s*==)\s*\(?\s*$/.test(before)) continue;
+        if (!isCreate && !(known && known(s[1]))) continue;
+        const ls = t.lastIndexOf('\n', s.index) + 1, le0 = t.indexOf('\n', s.index), le = le0 < 0 ? t.length : le0, line = t.slice(ls, le);
+        let prev = t.slice(0, ls).replace(/\s+$/, ''); prev = prev.slice(prev.lastIndexOf('\n') + 1).trim();
+        const simple = /^\s*(\w+\s*=\s*)?[\w.()]*\.(CreateInInventory|CreateAttachment|CreateInCargo)\(\s*"\w+"\s*\)\s*;\s*(\/\/.*)?$/.test(line) && !/^\s*\w+\s+\w+\s*=/.test(line) && !/\)$/.test(prev) && !/\belse$/.test(prev);
+        items.push({ name: s[1], fn: f.name, pos: s.index + 1, len: s[1].length, removable: simple, lineStart: ls, line: line.trim() });
+      }
+    }
+    const main = funcs.find(f => f.name === 'StartingEquipSetup') || gearF[0];
+    const pm = String(main.params).match(/PlayerBase\s+(\w+)/);
+    return { found: true, funcs: gearF.map(f => f.name), items, addAt: main.close, player: pm ? pm[1] : 'player', removesAll: /RemoveAllItems\s*\(/.test(t.slice(main.open, main.close)) };
+  }
+  // aplica cambios: {pos -> nuevo nombre}, quitar (pos[]), agregar (nombres[])
+  function initGearApply(text, g, { rename = {}, remove = [], add = [] }) {
+    let t = String(text), edits = [];
+    for (const it of g.items) {
+      if (remove.includes(it.pos) && it.removable) edits.push({ at: it.lineStart, del: 0, ins: '//' });
+      else if (rename[it.pos] && /^[A-Za-z][A-Za-z0-9_]*$/.test(rename[it.pos])) edits.push({ at: it.pos, del: it.len, ins: rename[it.pos] });
+    }
+    if (add.length) {
+      const ind = (t.slice(t.lastIndexOf('\n', g.addAt) + 1, g.addAt).match(/^\s*/) || [''])[0];
+      edits.push({ at: t.lastIndexOf('\n', g.addAt) + 1, del: 0, ins: add.filter(n => /^[A-Za-z][A-Za-z0-9_]*$/.test(n)).map(n => `${ind}\t${g.player}.GetInventory().CreateInInventory("${n}"); // DayZ Types Studio\n`).join('') });
+    }
+    edits.sort((a, b) => b.at - a.at);
+    for (const e of edits) t = t.slice(0, e.at) + e.ins + t.slice(e.at + e.del);
+    return t;
+  }
+
+  window.DIAG = { initGear, initGearApply, analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
 })();

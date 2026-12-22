@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('dzapi', {
   srvPush: (dir, rels, removes) => ipcRenderer.invoke('srv-push', dir, rels, removes),
   srvLogs: () => ipcRenderer.invoke('srv-logs'),
   srvLog: (name, maxMB) => ipcRenderer.invoke('srv-log', name, maxMB),
+  srvExpansionSpawn: () => ipcRenderer.invoke('srv-expansion-spawn'),
+  srvPutProfile: (rel, content) => ipcRenderer.invoke('srv-put-profile', rel, content),
   srvLoadouts: () => ipcRenderer.invoke('srv-loadouts'),
   pickJsonFolder: () => ipcRenderer.invoke('pick-json-folder'),
   vanillaTypes: (map) => ipcRenderer.invoke('vanilla-types', map),

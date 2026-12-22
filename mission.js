@@ -28,6 +28,6 @@ function readMission(dir) {
     if (!p.startsWith(path.resolve(dir) + path.sep)) continue;
     try { if (fs.statSync(p).size < 4 * 1024 * 1024) jsonFiles[rel] = fs.readFileSync(p, 'utf8'); } catch (_) { }
   }
-  return { ok: true, dir, jsonFiles, economycore, eventspawns: read('cfgeventspawns.xml'), limits: read('cfglimitsdefinition.xml'), limitsUser: read('cfglimitsdefinitionuser.xml'), spawnRoot: read('cfgspawnabletypes.xml'), presets: read('cfgrandompresets.xml'), proto: read('mapgroupproto.xml'), dbList, dbFiles, extraFiles, missingRefs };
+  return { ok: true, dir, jsonFiles, initC: read('init.c'), economycore, eventspawns: read('cfgeventspawns.xml'), limits: read('cfglimitsdefinition.xml'), limitsUser: read('cfglimitsdefinitionuser.xml'), spawnRoot: read('cfgspawnabletypes.xml'), presets: read('cfgrandompresets.xml'), proto: read('mapgroupproto.xml'), dbList, dbFiles, extraFiles, missingRefs };
 }
 module.exports = { readMission };

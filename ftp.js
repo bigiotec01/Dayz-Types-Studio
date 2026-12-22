@@ -9,7 +9,7 @@ const SftpClient = require('ssh2-sftp-client');
 
 const sha1 = b => crypto.createHash('sha1').update(b).digest('hex');
 const rjoin = (...a) => path.posix.join(...a.map(s => String(s || '').replace(/\\/g, '/')));
-const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml', 'mapgroupproto.xml', 'cfggameplay.json', 'cfgeffectarea.json', 'cfgundergroundtriggers.json'];
+const CORE = ['cfgeconomycore.xml', 'cfgeventspawns.xml', 'cfglimitsdefinition.xml', 'cfglimitsdefinitionuser.xml', 'cfgspawnabletypes.xml', 'cfgrandompresets.xml', 'mapgroupproto.xml', 'cfggameplay.json', 'cfgeffectarea.json', 'cfgundergroundtriggers.json', 'init.c'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const transient = e => /ECONNRESET|EPIPE|ETIMEDOUT|timeout|socket hang up|data socket|closed|ECONNABORTED|\b42[156]\b/i.test(String((e && e.code) || '') + ' ' + String(e && e.message || e));
 
@@ -410,6 +410,36 @@ async function scanMods(cfg, names, onProgress) {
   });
 }
 
+// lee un solo archivo de la carpeta de logs/profiles (ej. ExpansionMod/Settings/SpawnSettings.json)
+async function getProfileFile(cfg, rel) {
+  if (!/^[\w./ -]+$/.test(rel) || rel.split('/').includes('..')) throw new Error('Ruta inválida');
+  return withClient(cfg, async S => {
+    const dir = rjoin(cfg.logsPath, path.posix.dirname(rel)), name = path.posix.basename(rel);
+    let ls; try { ls = await S.list(dir); } catch (_) { return { found: false }; }
+    const f = ls.find(x => x.isFile && x.name.toLowerCase() === name.toLowerCase());
+    if (!f || f.size > 4 * 1024 * 1024) return { found: false };
+    return { found: true, path: rjoin(dir, f.name), text: (await S.read(rjoin(dir, f.name), f.size)).toString('utf8') };
+  });
+}
+
+// escribe un archivo de profiles (ej. ExpansionMod/Loadouts/X.json); antes deja una copia .bak en el servidor
+async function putProfileFile(cfg, rel, content) {
+  if (!/^[\w./ -]+\.json$/i.test(rel) || rel.split('/').includes('..')) throw new Error('Ruta inválida');
+  const os = require('os'), stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  return withClient(cfg, async S => {
+    const remote = rjoin(cfg.logsPath, rel), dir = path.posix.dirname(remote), name = path.posix.basename(remote);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dzts-')), tNew = path.join(tmp, 'new.json'), tOld = path.join(tmp, 'old.json');
+    try {
+      let backup = null;
+      const ls = await S.list(dir).catch(() => []), cur = ls.find(x => x.isFile && x.name === name);
+      if (cur) { fs.writeFileSync(tOld, await S.read(remote, cur.size)); backup = name + '.' + stamp + '.bak'; await S.write(tOld, rjoin(dir, backup)); }
+      fs.writeFileSync(tNew, content, 'utf8');
+      await S.write(tNew, remote);
+      return { ok: true, remote, backup };
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+}
+
 // lee los .json de una carpeta dentro de la carpeta de logs/profiles (ej. ExpansionMod/Loadouts)
 async function getProfileJson(cfg, sub) {
   if (!/^[\w./ -]+$/.test(sub) || sub.split('/').includes('..')) throw new Error('Ruta inválida');
@@ -425,4 +455,4 @@ async function getProfileJson(cfg, sub) {
   });
 }
 
-module.exports = { listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };
+module.exports = { putProfileFile, getProfileFile, listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };

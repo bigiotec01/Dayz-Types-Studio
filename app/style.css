@@ -235,3 +235,5 @@ h2.hsec{font-size:15px;margin:16px 0 6px;color:var(--muted);font-weight:600}
 .gchip button{border:0;background:transparent;padding:0 4px;font-size:13px;line-height:1;color:var(--muted)}
 .gadd{width:130px;font-size:12px;padding:3px 7px}
 .okc{color:var(--acc2)}
+.gchip.gone{opacity:.45;text-decoration:line-through}
+.gren{background:transparent;border:0;color:inherit;font:inherit;padding:0;width:auto}

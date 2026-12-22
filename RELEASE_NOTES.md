@@ -9,4 +9,5 @@
 - **☣️ Zonas contaminadas**: mapa con tus zonas; cambia el lugar y el radio, copia o quita zonas (`cfgeffectarea.json`).
 - **✅ Revisión antes de reiniciar**: en un clic revisa la misión, los .json, el último log, los items sin type de tus mods y tu última foto, y te dice si está listo.
 - Los .json se validan antes de guardar.
+- 2.6.1: el equipo inicial lee tu loadout de Expansion o tu init.c (antes salía como si fuera vanilla).
 - Incluye todo lo de la 2.5: items de mis mods sin type (también leyendo los mods directo del servidor), buscar items, bots de Expansion, comparar con vanilla y vigilar el servidor.

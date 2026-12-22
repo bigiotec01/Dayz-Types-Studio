@@ -1668,7 +1668,7 @@
     for (const [rel, t] of Object.entries(T)) if (t !== orig[rel]) writes.push({ rel, content: t });
     for (const c of changes) if (c.remove && !writes.find(w => w.rel === c.rel)) writes.push({ rel: c.rel, remove: true });
     if (!writes.length) { await info('Sin cambios', '<p>No hay nada que guardar.</p>'); return false; }
-    const bad = writes.filter(w => !w.remove && (/\.json$/i.test(w.rel) ? (() => { try { JSON.parse(w.content); return null; } catch (e) { return e.message; } })() : DIAG.xmlErr(w.content)));
+    const bad = writes.filter(w => !w.remove && (/\.json$/i.test(w.rel) ? (() => { try { JSON.parse(w.content); return null; } catch (e) { return e.message; } })() : /\.xml$/i.test(w.rel) ? DIAG.xmlErr(w.content) : null));
     const byRel = {};
     for (const c of changes) (byRel[c.rel] = byRel[c.rel] || []).push(c);
     const html = `${bad.length ? `<div class="merr">⛔ ${bad.map(w => esc(w.rel)).join(', ')} quedaría con formato inválido. No se puede guardar.</div>` : ''}
@@ -2730,11 +2730,115 @@
       attachmentSlotItemSets: [{ slotName: 'Body', discreteItemSets: [gearItem('TShirt_Black')] }, { slotName: 'Legs', discreteItemSets: [gearItem('Jeans_Blue')] }, { slotName: 'Feet', discreteItemSets: [gearItem('AthleticShoes_Black')] }],
       discreteUnsortedItemSets: [{ name: 'Bolsillos', spawnWeight: 1, attributes: { healthMin: 1.0, healthMax: 1.0, quantityMin: 1.0, quantityMax: 1.0 }, complexChildrenTypes: [], simpleChildrenUseDefaultAttributes: true, simpleChildrenTypes: ['BandageDressing', 'Chemlight_White', 'Apple'] }] };
   }
+  // ---- loadout de Expansion (profiles/ExpansionMod/Loadouts/*.json) ----
+  function expLoadoutNames(j) {
+    let use = null; const names = [];
+    const walk = o => { if (Array.isArray(o)) return o.forEach(walk); if (!o || typeof o !== 'object') return;
+      for (const [k, v] of Object.entries(o)) { if (k === 'UseLoadouts') use = !!+v; else if (/^(Male|Female)Loadouts$/.test(k) && Array.isArray(v)) v.forEach(x => { const n = x && (x.Loadout || x.Name); if (typeof n === 'string' && (x.Chance == null || +x.Chance > 0)) names.push(n); }); else if (typeof v === 'object') walk(v); } };
+    walk(j); return { use, names: [...new Set(names)] };
+  }
+  async function openExpLoadouts(exp, known) {
+    const L = await withBusy('Bajando tus loadouts de Expansion…', () => window.dzapi.srvLoadouts());
+    if (!L || !L.ok || !L.found) return info('Loadout de Expansion', `<p>Tu Expansion usa loadouts (${exp.loadouts.map(esc).join(', ')}), pero no pude leer la carpeta <code>ExpansionMod/Loadouts</code>${L && L.error ? `: ${esc(L.error)}` : ''}.</p>`);
+    const byKey = {}; for (const n of Object.keys(L.files)) byKey[key(n.replace(/\.json$/i, ''))] = n;
+    const files = exp.loadouts.map(n => byKey[key(n)]).filter(Boolean), missing = exp.loadouts.filter(n => !byKey[key(n)]);
+    if (!files.length) return info('Loadout de Expansion', `<p>Tu SpawnSettings usa ${exp.loadouts.map(n => `<code>${esc(n)}</code>`).join(', ')}, pero no encontré esos archivos en <code>${esc(L.dir)}</code>.</p>`);
+    const data = {}, orig = {}, bad = [];
+    for (const f of files) { orig[f] = L.files[f]; try { data[f] = JSON.parse(L.files[f].replace(/^\uFEFF/, '')); } catch (e) { bad.push(f); } }
+    if (!Object.keys(data).length) return info('Loadout con errores', `<p>${bad.map(esc).join(', ')} tiene un error de formato. Ábrelo en <b>🧰 Herramientas → Revisar .json</b>.</p>`);
+    let sample = null; const findS = o => { if (sample || !o || typeof o !== 'object') return; if (Array.isArray(o)) return o.forEach(findS); if (typeof o.ClassName === 'string' && o.ClassName) sample = o; else Object.values(o).forEach(findS); };
+    Object.values(data).forEach(j => (j.InventoryAttachments || []).forEach(s => findS(s.Items)));
+    const newItem = n => { const x = sample ? JSON.parse(JSON.stringify(sample)) : { ClassName: '', Include: '', Chance: 1, Quantity: { Min: 0, Max: 0 }, Health: [], InventoryAttachments: [], InventoryCargo: [], ConstructionPartsBuilt: [], Sets: [] };
+      x.ClassName = n; if ('Include' in x) x.Include = ''; x.Chance = 1; for (const k of ['InventoryAttachments', 'InventoryCargo', 'ConstructionPartsBuilt', 'Sets']) if (Array.isArray(x[k])) x[k] = []; return x; };
+    let conts = [];
+    const chips = arr => { const c = conts.push(arr) - 1; return arr.map((it, i) => it && typeof it.ClassName === 'string' ? `<span class="gchip ${known(it.ClassName) ? '' : 'unk'}"><input class="gren" data-c="${c}" data-i="${i}" value="${esc(it.ClassName)}" size="${Math.max(6, it.ClassName.length)}">${it.Chance != null && +it.Chance < 1 ? `<span class="muted small">${Math.round(it.Chance * 100)}%</span>` : ''}${it.Include ? `<span class="muted small" title="Incluye otro loadout">+${esc(it.Include)}</span>` : ''}<button data-rc="${c}" data-ri="${i}" title="Quitar">×</button></span>` : '').join('') + `<input class="gadd" list="gList" placeholder="+ agregar" data-addc="${c}">`; };
+    const draw = () => { conts = []; return Object.entries(data).map(([f, j]) => `<div class="wzslot"><div class="hd"><b>📄 ${esc(f)}</b><span class="muted small">${j.ClassName ? 'personaje: ' + esc(j.ClassName) : ''}</span></div>
+      ${(j.InventoryAttachments || []).map(s => `<div class="grow"><span class="gslot">${esc(GEAR_SLOT_ES[s.SlotName] || s.SlotName)}${(s.Items || []).length > 1 ? '<br><span class="muted small">sale uno</span>' : ''}</span><div class="gitems">${chips(s.Items = s.Items || [])}</div></div>
+        ${(s.Items || []).filter(it => it && it.ClassName && Array.isArray(it.InventoryCargo) && /^(Body|Legs|Back|Vest|Hips)$/i.test(s.SlotName)).map(it => `<div class="grow"><span class="gslot muted small">↳ dentro de ${esc(it.ClassName)}</span><div class="gitems">${chips(it.InventoryCargo)}</div></div>`).join('')}`).join('')}
+      ${Array.isArray(j.InventoryCargo) ? `<div class="grow"><span class="gslot">🎒 Inventario</span><div class="gitems">${chips(j.InventoryCargo)}</div></div>` : ''}</div>`).join(''); };
+    const b = await modal('🎒 Equipo inicial (loadout de Expansion)', `
+      <p class="small">Tu servidor da la ropa de inicio con el <b>loadout de Expansion</b>. Esto es lo que tiene ahora: cambia un nombre para cambiar el item, × para quitarlo, o agrega. En cada parte del cuerpo con varios items sale uno; el % es la probabilidad.</p>
+      ${missing.length ? `<div class="notes">⚠️ No encontré: ${missing.map(esc).join(', ')}</div>` : ''}${bad.length ? `<div class="merr">Con errores de formato (no se muestran): ${bad.map(esc).join(', ')}</div>` : ''}
+      <datalist id="gList">${[...known.all].slice(0, 9000).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div id="gOut" style="max-height:54vh;overflow:auto"></div>
+      <p class="muted small">En rojo: no tiene type en tu misión (revisa el nombre). Antes de subir te enseño los cambios y dejo una copia .bak en el servidor. Se ve en personajes nuevos después de reiniciar.</p><div id="mErr" class="merr"></div>`, {
+      wide: true, okText: 'Revisar cambios',
+      onOpen: body => {
+        const re = () => { $('#gOut', body).innerHTML = draw(); };
+        body.onclick = e => { const r = e.target.closest('[data-rc]'); if (r) { conts[+r.dataset.rc].splice(+r.dataset.ri, 1); re(); } };
+        body.onchange = e => { if (e.target.classList.contains('gren')) { const v = e.target.value.trim(); if (/^[A-Za-z][A-Za-z0-9_]*$/.test(v)) conts[+e.target.dataset.c][+e.target.dataset.i].ClassName = v; re(); } };
+        body.onkeydown = e => { if (e.key !== 'Enter') return; const t = e.target; if (t.dataset.addc != null) { e.preventDefault(); e.stopPropagation(); const v = t.value.trim(); if (/^[A-Za-z][A-Za-z0-9_]*$/.test(v)) { const c = +t.dataset.addc; conts[c].push(newItem(v)); re(); const n = $$(`[data-addc]`, body)[c]; if (n) n.focus(); } } else if (t.classList.contains('gren')) { e.preventDefault(); e.stopPropagation(); t.blur(); } };
+        re();
+      }
+    });
+    if (!b) return;
+    const ch = [];
+    for (const [f, j] of Object.entries(data)) { const ind = /\n\t/.test(orig[f]) ? '\t' : 4; let txt = JSON.stringify(j, null, ind) + '\n'; if (/": -?\d+\.0\b/.test(orig[f])) txt = txt.replace(/("(?:Chance|Min|Max|Health|Quantity)": -?\d+)(?=[,\n\r])/g, '$1.0'); if (/\r\n/.test(orig[f])) txt = txt.replace(/\n/g, '\r\n'); if (JSON.stringify(j) !== JSON.stringify(JSON.parse(orig[f].replace(/^\uFEFF/, '')))) ch.push({ f, txt, d: DIAG.lineDiff(orig[f], txt) }); }
+    if (!ch.length) return info('Sin cambios', '<p>No cambiaste nada.</p>');
+    const ok = await modal('🎒 Revisa: loadout de Expansion', ch.map(c => `<details class="chg" open><summary>📄 <b>ExpansionMod/Loadouts/${esc(c.f)}</b> <span class="tag-mod">se modifica</span></summary><pre class="diff">${c.d.del ? `<span class="del">${esc(c.d.del)}</span>` : ''}${c.d.add ? `<span class="add">${esc(c.d.add)}</span>` : ''}</pre></details>`).join('') + '<p class="muted small">Antes de cambiarlo dejo una copia <code>.bak</code> al lado en el servidor.</p>', { wide: true, okText: '☁️ Guardar y subir' });
+    if (!ok) return;
+    const done = [];
+    for (const c of ch) { const r = await withBusy(`Subiendo ${c.f}…`, () => window.dzapi.srvPutProfile('ExpansionMod/Loadouts/' + c.f, c.txt)); if (!r || !r.ok) return info('No se pudo subir', `<p>${esc((r && r.error) || 'Error')}</p>${done.length ? `<p>Sí se subió: ${done.map(esc).join(', ')}</p>` : ''}`); done.push(c.f); addHistory({ title: 'Loadout de Expansion', files: [c.f], undoProfile: { rel: 'ExpansionMod/Loadouts/' + c.f, content: orig[c.f] } }); }
+    renderPanel();
+    await info('✔ Subido', `<p>Subí ${done.map(f => `<code>${esc(f)}</code>`).join(', ')} con copia .bak al lado. Los personajes nuevos lo tendrán después de reiniciar.</p>`);
+  }
+  // ropa de inicio que pone Expansion (profiles/ExpansionMod/Settings/SpawnSettings.json)
+  async function expansionGear() {
+    if (!(window.dzapi.srvExpansionSpawn && srv.logsPath)) return null;
+    try {
+      const r = await window.dzapi.srvExpansionSpawn(); if (!r || !r.ok || !r.found) return null;
+      const j = JSON.parse(r.text.replace(/^\uFEFF/, '')), out = { path: r.path, clothing: false, gear: false, items: [] };
+      const sc = j.StartingClothing || {}, sg = j.StartingGear || {};
+      out.clothing = !!+sc.EnableCustomClothing; out.gear = !!+sg.EnableStartingGear;
+      const lo = expLoadoutNames(j); out.loadouts = lo.use !== false ? lo.names : []; if (lo.use) out.useLoadouts = true;
+      const walk = (o, label) => { if (Array.isArray(o)) o.forEach(x => typeof x === 'string' ? out.items.push([label, x]) : walk(x, label)); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (k === 'ClassName' && typeof v === 'string') out.items.push([label, v]); else if (typeof v === 'object') walk(v, /^(Enable|Set)/.test(k) ? label : k); } };
+      if (out.clothing) walk(sc, 'Ropa'); if (out.gear) walk(sg, 'Equipo');
+      return out;
+    } catch (_) { return null; }
+  }
+  const expHtml = x => x && (x.clothing || x.gear) ? `<div class="notes">🧩 <b>Expansion también pone ropa/equipo de inicio</b> (${x.clothing ? 'ropa' : ''}${x.clothing && x.gear ? ' y ' : ''}${x.gear ? 'equipo' : ''} activados) y eso se aplica encima: ${[...new Set(x.items.map(i => i[1]))].slice(0, 30).map(n => `<code>${esc(n)}</code>`).join(' ')}<br><span class="muted small">Eso se cambia en <code>${esc(x.path)}</code> (StartingClothing / StartingGear).</span></div>` : '';
+  async function openInitGear(M, ig, known, exp, presetNames) {
+    const initC = M.mis.initC, rename = {}, remove = new Set(), add = [];
+    const arrPos = new Set(ig.items.filter(i => !/CreateIn|CreateAtt|SpawnEntity|CreateObject/.test(i.line)).map(i => i.pos));
+    const chip = it => { const cur = rename[it.pos] || it.name, gone = remove.has(it.pos);
+      return `<span class="gchip ${gone ? 'gone' : known(cur) ? '' : 'unk'}" title="${esc(it.line)}"><input class="gren" data-pos="${it.pos}" value="${esc(cur)}" size="${Math.max(6, cur.length)}" ${gone ? 'disabled' : ''}>${arrPos.has(it.pos) ? '<span class="muted small">al azar</span>' : ''}${it.removable ? `<button data-rmi="${it.pos}" title="${gone ? 'Volver a poner' : 'Quitar'}">${gone ? '↺' : '×'}</button>` : ''}</span>`; };
+    const draw = () => `<div class="wzslot"><div class="hd"><b>📄 init.c</b><span class="muted small">${esc(ig.funcs.join(', '))}${ig.removesAll ? ' · le quita todo y pone lo de abajo' : ''}</span></div>
+      <div class="grow"><span class="gslot">🎽 Lo que le da</span><div class="gitems">${ig.items.map(chip).join('')}</div></div>
+      <div class="grow"><span class="gslot">➕ Agregar</span><div class="gitems">${add.map((n, i) => `<span class="gchip ${known(n) ? '' : 'unk'}">${esc(n)}<button data-rma="${i}">×</button></span>`).join('')}<input class="gadd" id="igAdd" list="gList" placeholder="+ agregar"></div></div></div>`;
+    const b = await modal('🎒 Equipo inicial (lo pone tu init.c)', `
+      <p class="small">Tu ropa de inicio está escrita en el <b>init.c</b> de la misión. Aquí ves lo que le da al jugador: cambia un nombre para cambiar el item, toca × para quitarlo, o agrega items nuevos (van al inventario).</p>
+      ${expHtml(exp)}${presetNames.length ? `<div class="notes">⚠️ También tienes presets en <code>cfggameplay.json</code> (${presetNames.map(esc).join(', ')}). El init.c se aplica después, así que lo que manda es lo de aquí.</div>` : ''}
+      <datalist id="gList">${[...known.all].slice(0, 9000).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div id="gOut" style="max-height:52vh;overflow:auto"></div>
+      <p class="muted small">"al azar": sale uno de esa lista. Lo que no tiene × está dentro de código más complicado: puedes cambiarle el nombre pero no quitarlo desde aquí. Los cambios se ven al reiniciar, en personajes nuevos.</p><div id="mErr" class="merr"></div>`, {
+      wide: true, okText: 'Revisar cambios',
+      onOpen: body => {
+        const re = () => { $('#gOut', body).innerHTML = draw(); };
+        body.onclick = e => { const r = e.target.closest('[data-rmi]'); if (r) { const p = +r.dataset.rmi; remove.has(p) ? remove.delete(p) : remove.add(p); re(); return; } const a = e.target.closest('[data-rma]'); if (a) { add.splice(+a.dataset.rma, 1); re(); } };
+        body.onchange = e => { if (e.target.classList.contains('gren')) { const v = e.target.value.trim(), it = ig.items.find(i => i.pos === +e.target.dataset.pos); if (/^[A-Za-z][A-Za-z0-9_]*$/.test(v) && v !== it.name) rename[it.pos] = v; else delete rename[it.pos]; re(); } };
+        body.onkeydown = e => { if (e.key !== 'Enter') return; if (e.target.id === 'igAdd') { e.preventDefault(); e.stopPropagation(); const v = e.target.value.trim(); if (/^[A-Za-z][A-Za-z0-9_]*$/.test(v)) { add.push(v); re(); const n = $('#igAdd', body); if (n) n.focus(); } } else if (e.target.classList.contains('gren')) { e.preventDefault(); e.stopPropagation(); e.target.blur(); } };
+        re();
+      }
+    });
+    if (!b) return;
+    if (!Object.keys(rename).length && !remove.size && !add.length) return info('Sin cambios', '<p>No cambiaste nada.</p>');
+    const txt = DIAG.initGearApply(initC, ig, { rename, remove: [...remove], add });
+    const d = DIAG.lineDiff(initC, txt);
+    await reviewAndSave(M.mis, { 'init.c': initC }, { 'init.c': txt }, [{ rel: 'init.c', head: '── ropa de inicio', del: d.del, add: d.add }], '🎒 Revisa: equipo inicial (init.c)');
+  }
   async function openSpawnGear() {
     if (!hasSrvApi()) return info('Equipo inicial', '<p>Esto funciona en la app de escritorio.</p>');
     const M = await toolMission('🎒 Equipo inicial');
     if (!M) return;
     const J = M.mis.jsonFiles || {};
+    const knownSet = new Set(); for (const rel of M.order.types) for (const m of String(M.files[rel] || '').matchAll(/<type\s+name\s*=\s*"([^"]+)"/gi)) knownSet.add(key(m[1]));
+    const knownFn = n => knownSet.has(key(n)) || VANILLA_OK.has(key(n)); knownFn.all = knownSet;
+    const exp = await withBusy('Revisando de dónde sale la ropa de inicio…', () => expansionGear());
+    const ig = M.mis.initC ? DIAG.initGear(M.mis.initC, knownFn) : null;
+    let gpNames = []; try { gpNames = (JSON.parse(String(J['cfggameplay.json'] || '{}').replace(/^\uFEFF/, '')).PlayerData || {}).spawnGearPresetFiles || []; } catch (_) { }
+    if (exp && exp.loadouts && exp.loadouts.length && (exp.useLoadouts || !(ig && ig.found && ig.items.length))) return openExpLoadouts(exp, knownFn);
+    if (ig && ig.found && ig.items.length) return openInitGear(M, ig, knownFn, exp, gpNames);
+    if (exp && (exp.clothing || exp.gear)) return info('🎒 Equipo inicial (lo pone Expansion)', expHtml(exp) + '<p class="small">Tu init.c y tu cfggameplay.json no ponen ropa propia; la pone Expansion.</p>');
     if (!J['cfggameplay.json']) return info('Sin cfggameplay.json', '<p>Tu misión no tiene <code>cfggameplay.json</code>, así que DayZ usa el equipo de fábrica (ropa civil al azar, una luz química y una fruta).</p><p class="muted small">Para usar equipo propio hace falta ese archivo y <code>enableCfgGameplayFile = 1;</code> en el serverDZ.cfg de tu hosting.</p>');
     let gp; try { gp = JSON.parse(J['cfggameplay.json'].replace(/^\uFEFF/, '')); } catch (_) { return info('cfggameplay.json con errores', '<p>Tu <code>cfggameplay.json</code> tiene un error de formato. Toca <b>Revisar misión</b>: te dice la línea exacta.</p>'); }
     gp.PlayerData = gp.PlayerData || {};
@@ -3001,7 +3105,7 @@
         : tile('none', '🧩 Items sin type', 'Sin buscar todavía', 'Buscar', 'miss'),
     ].join('');
     const H = st.history || [];
-    $('#hHist').innerHTML = H.length ? `<div class="hhist"><h3>🕘 Lo último que subiste</h3>${H.slice(0, 6).map((h, i) => `<div class="hrow"><div class="hw">${esc(h.title)}<span>${esc(new Date(h.date).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc((h.files || []).join(', '))}</span></div>${h.undo ? `<button data-undo="${i}" title="Vuelve esos archivos a como estaban antes de esta subida">↩️ Deshacer</button>` : ''}</div>`).join('')}</div>` : '';
+    $('#hHist').innerHTML = H.length ? `<div class="hhist"><h3>🕘 Lo último que subiste</h3>${H.slice(0, 6).map((h, i) => `<div class="hrow"><div class="hw">${esc(h.title)}<span>${esc(new Date(h.date).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc((h.files || []).join(', '))}</span></div>${h.undo || h.undoProfile ? `<button data-undo="${i}" title="Vuelve esos archivos a como estaban antes de esta subida">↩️ Deshacer</button>` : ''}</div>`).join('')}</div>` : '';
   }
   $('#hPanel').onclick = e => {
     const b = e.target.closest('[data-hp]'); if (!b) return;
@@ -3015,6 +3119,14 @@
   $('#hHist').onclick = async e => {
     const b = e.target.closest('[data-undo]'); if (!b) return;
     const h = (getStatus().history || [])[+b.dataset.undo]; if (!h) return;
+    if (h.undoProfile) {
+      const ok = await modal('↩️ Deshacer', `<p>Vuelvo a subir <code>${esc(h.undoProfile.rel)}</code> como estaba antes de ese cambio (dejo copia .bak de cómo está ahora).</p>`, { okText: 'Deshacer' });
+      if (!ok) return;
+      const r = await withBusy('Subiendo…', () => window.dzapi.srvPutProfile(h.undoProfile.rel, h.undoProfile.content));
+      if (!r || !r.ok) return info('No se pudo', `<p>${esc((r && r.error) || 'Error')}</p>`);
+      addHistory({ title: 'Deshacer: ' + h.title, files: h.files });
+      renderPanel(); return info('✔ Listo', '<p>Quedó como antes. Se ve después de reiniciar.</p>');
+    }
     const L = await window.dzapi.snapList();
     if (!L.ok || !L.list.some(x => x.id === h.undo)) return info('Ya no se puede deshacer', '<p>La copia de esa subida ya no está (se guardan las últimas 30 automáticas). Puedes volver a una foto más vieja en <b>Fotos de mi misión</b>.</p>');
     await restoreSnapshot(h.undo, 'srv');
