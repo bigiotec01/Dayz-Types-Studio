@@ -758,8 +758,8 @@
     if (!active) why.push('El evento está apagado (active 0).');
     if (!pos) why.push(`No tiene ninguna posición en cfgeventspawns.xml: así no puede salir nunca. Agrégale posiciones (con iZurvive, en la pestaña Eventos).`);
     else if (nominal > pos) {
-      why.push(`Pide ${nominal} pero solo tiene ${pos} posición(es): nunca le van a caber todos.`);
-      fix = { label: `Bajar "cuántos" de ${ev} a ${pos} (las posiciones que tiene) en ${hit.rel}`, def: true, run: T => {
+      why.push(`Pide ${nominal} en el mapa pero tiene ${pos} lugar(es) de spawn. Es normal si quieres más en total que lugares: salen ${pos} esperando y, cuando los jugadores se los llevan, salen más hasta ${nominal}. El aviso del log solo dice que en ese momento no cabían todos. Si los quieres todos esperando a la vez, agrega lugares (📍 en Eventos de mi servidor) o baja el número.`);
+      fix = { label: `Bajar el máximo de ${ev} a ${pos} (los lugares que tiene) en ${hit.rel}`, def: false, run: T => {
         const cur = eventBlock(ev, T, order); if (!cur) return [];
         let nb = cur.block.replace(/<nominal>\s*\d+\s*<\/nominal>/i, `<nominal>${pos}</nominal>`);
         if (mn > pos) nb = nb.replace(/<min>\s*\d+\s*<\/min>/i, `<min>${pos}</min>`);

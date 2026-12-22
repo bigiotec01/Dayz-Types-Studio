@@ -160,7 +160,7 @@ test('vehículos que no salen: pocas posiciones → bajar cuántos; sin type →
   };
   const order = DIAG.loadOrder(files['cfgeconomycore.xml']);
   const r = DIAG.vehicleEventCheck('VehicleAvionetas', files, order);
-  assert.match(r.msg, /solo tiene 2/); assert.match(r.msg, /CessnaSinType no tiene type/);
+  assert.match(r.msg, /tiene 2 lugar/); assert.match(r.msg, /CessnaSinType no tiene type/);
   const T = Object.assign({}, files); r.fix.run(T);
   assert.match(T['db/av.xml'], /<nominal>2<\/nominal>/); assert.match(T['db/av.xml'], /<min>2<\/min>/);
   const L = DIAG.analyzeLog('12:25:12.872 !!! [CE][VehicleRespawner] (PRIAvionetas) :: Respawning: "VehicleAvionetas" - Failed to spawn the requested amount (0 < 1) within 3 attempts.');

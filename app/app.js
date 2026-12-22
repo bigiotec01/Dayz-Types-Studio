@@ -1962,15 +1962,22 @@
       if (k) {
         const per = Math.ceil(nom / k), sumMax = ev.children.reduce((a, c) => a + c.max, 0), sumMin = ev.children.reduce((a, c) => a + c.min, 0);
         for (const c of ev.children) {
+          if (ed.cmax && ed.cmax[c.type] != null && ed.cmax[c.type] !== c.max) continue;
           if (sumMax < nom && c.max < per) { b = setChildAttr(b, c.type, 'max', per); notes.push(`${c.type}: máximo ${c.max} → ${per}`); }
           if (sumMin > nom && c.min > Math.floor(nom / k)) { b = setChildAttr(b, c.type, 'min', Math.floor(nom / k)); notes.push(`${c.type}: mínimo ${c.min} → ${Math.floor(nom / k)}`); }
         }
       }
     }
+    for (const c of ev.children) { // máximo por modelo que puso el usuario
+      const want = ed.cmax && ed.cmax[c.type]; if (want == null || want === c.max) continue;
+      b = setChildAttr(b, c.type, 'max', want); notes.push(`${c.type}: máximo ${c.max} → ${want}`);
+      if (c.min > want) { b = setChildAttr(b, c.type, 'min', want); }
+    }
     if (nom !== ev.nominal) b = setTag(b, 'nominal', nom);
     if (mn !== ev.min) b = setTag(b, 'min', mn);
     if (mx !== ev.max) b = setTag(b, 'max', mx);
     if (ed.active !== ev.active) b = setTag(b, 'active', ed.active ? 1 : 0);
+    if (ed.safe != null && ed.safe !== ed.safe0 && /<saferadius>/i.test(b)) { b = setTag(b, 'saferadius', ed.safe); notes.push(`saferadius ${ed.safe0} → ${ed.safe} m`); }
     return { block: b, notes };
   }
   async function openServerEvents(opts = {}) {
@@ -1992,23 +1999,33 @@
     const posChanged = e => { const k = key(e.name), a = P[k] || [], b0 = P0[k] || []; return a.length !== b0.length || a.some((p, i) => p !== b0[i]); };
     let lastA = 0;
     const openPos = new Set(), isCh = /chern/i.test(S.map || 'chernarus');
-    const E = {}; for (const e of list) E[key(e.name)] = { active: e.active, nominal: e.nominal, min: e.min, max: e.max };
+    const E = {}; for (const e of list) E[key(e.name)] = { active: e.active, nominal: e.nominal, min: e.min, max: e.max, cmax: Object.fromEntries(e.children.map(c => [c.type, c.max])) }; for (const e of list) { const m = e.block.match(/<saferadius>\s*(\d+)/i); if (m) E[key(e.name)].safe = E[key(e.name)].safe0 = +m[1]; }
+    const isVeh = e => /^Vehicle/i.test(e.name) && e.children.length;
     let filt = opts.q ? 'all' : 'veh', q = opts.q || '';
     const usesPos = e => e.position === 'fixed' && !/^(Animal|Ambient|Infected|Trajectory)/i.test(e.name);
-    const changed = e => { const x = E[key(e.name)]; return x.active !== e.active || x.nominal !== e.nominal || x.min !== e.min || x.max !== e.max || posChanged(e); };
+    const changed = e => { const x = E[key(e.name)]; return x.active !== e.active || x.nominal !== e.nominal || x.min !== e.min || x.max !== e.max || e.children.some(c => x.cmax[c.type] !== c.max) || x.safe !== x.safe0 || posChanged(e); };
+    const vehHelp = e => {
+      const x = E[key(e.name)], n = pos[key(e.name)] || 0, wait = Math.min(n, x.nominal), sumC = e.children.reduce((a, c) => a + (x.cmax[c.type] || 0), 0);
+      if (!x.active) return '<div class="evhelp muted">Apagado: no saca vehículos nuevos.</div>';
+      if (!n) return '<div class="evhelp bad">Sin lugares de spawn: no sale ninguno. Agrega ubicaciones en 📍.</div>';
+      return `<div class="evhelp">🛈 Salen hasta <b>${wait}</b> esperando en sus ${n} lugar(es). Cuando un jugador se lleva uno, sale otro, hasta llegar a <b>${x.nominal}</b> en todo el mapa. Si uno se destruye o se acaba su tiempo de vida, vuelve a salir.${sumC < x.nominal ? ` <span class="bad">⚠ Los máximos por modelo suman ${sumC}: nunca llegará a ${x.nominal}.</span>` : ''}</div>`;
+    };
     const posTxt = e => {
       if (!usesPos(e) && !(P[key(e.name)] || []).length) return '<span class="pos">—</span>';
       const n = pos[key(e.name)] || 0, x = E[key(e.name)];
-      const lbl = !n ? '⚠ sin posiciones' : x.active && x.nominal > n ? `⚠ solo ${n} posiciones` : `📍 ${n} posiciones`;
-      return `<button class="pos posbtn ${!n || (x.active && x.nominal > n) ? 'bad' : ''}" data-posopen title="Ver, agregar o quitar ubicaciones">${lbl} ▾</button>`;
+      const lbl = !n ? '⚠ sin lugares' : `📍 ${n} lugar${n === 1 ? '' : 'es'} de spawn`;
+      return `<button class="pos posbtn ${!n ? 'bad' : ''}" data-posopen title="Ver, agregar o quitar ubicaciones">${lbl} ▾</button>`;
     };
     const posPanel = e => {
       const k = key(e.name), L = P[k] || [], b0 = new Set(P0[k] || []);
+      const sr = E[k].safe || 0;
+      const close = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < sr) close.push(`${i + 1} y ${j + 1} (${Math.round(Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z))} m)`);
+      const closeHtml = close.length ? `<div class="evhelp bad" style="margin-top:4px">⚠ Este evento tiene <b>saferadius ${sr} m</b>: no saca dos vehículos a menos de ${sr} m uno del otro. Están muy cerca: ${close.slice(0, 6).join(', ')}${close.length > 6 ? '…' : ''}. Solo saldrá uno de cada grupo cercano, salvo que bajes la separación en <b>más</b> (por ejemplo a 50).</div>` : '';
       return `<div class="evpos">
         ${isCh ? `<div class="evmap" title="Toca el mapa para agregar una ubicación">${mapSvg({ points: L.map(p => ({ x: p.x, z: p.z, sel: !b0.has(p) })) })}</div>` : ''}
         <div class="evplist"><b class="small">${L.length} ubicación(es) de ${esc(e.name)}</b>${isCh ? '<div class="muted small">Toca el mapa para agregar una. 🟡 las que ya tenías · 🔵 nuevas</div>' : ''}
           <div class="evpl">${L.map((p, i) => `<div class="evp ${b0.has(p) ? '' : 'nw'}"><span>${i + 1}. X <b>${Math.round(p.x)}</b> · Z <b>${Math.round(p.z)}</b>${p.a ? ` · giro ${Math.round(p.a)}°` : ''}</span><button data-posdel="${i}" title="Quitar">×</button></div>`).join('') || '<div class="muted small">Sin ubicaciones: este evento no sale.</div>'}</div>
-          <div class="row" style="gap:6px;margin-top:6px"><input data-posin placeholder="X / Z  (o pega de iZurvive)" style="flex:1"><label class="small" title="Hacia dónde mira (0-360). En una pista, ponlo en la dirección de la pista.">Giro° <input type="number" data-posa min="0" max="359" step="1" value="${lastA}" style="width:60px"></label><button data-posadd>➕ Agregar</button></div>
+          ${closeHtml}<div class="row" style="gap:6px;margin-top:6px"><input data-posin placeholder="X / Z  (o pega de iZurvive)" style="flex:1"><label class="small" title="Hacia dónde mira (0-360). En una pista, ponlo en la dirección de la pista.">Giro° <input type="number" data-posa min="0" max="359" step="1" value="${lastA}" style="width:60px"></label><button data-posadd>➕ Agregar</button></div>
           <div class="muted small">En iZurvive: clic derecho en el punto → copiar, y pégalo aquí. Ponlas en suelo plano y despejado, lejos de casas y árboles, o el vehículo no sale.</div></div></div>`;
     };
     const row = e => {
@@ -2016,13 +2033,13 @@
       return `<div class="evrow ${x.active ? '' : 'off'} ${changed(e) ? 'chg' : ''}" data-ev="${esc(key(e.name))}">
         <label class="sw" title="Activo / apagado"><input type="checkbox" data-act ${x.active ? 'checked' : ''}><span></span></label>
         <div class="nm"><b>${esc(evNice(e.name))}</b><span>${esc(e.name)} · ${esc(e.rel)}${e.children.length ? ' · ' + esc(e.children.slice(0, 3).map(c => c.type).join(', ')) + (e.children.length > 3 ? '…' : '') : ''}${e.dup ? ` · ⚠ también en ${esc(e.dup)} (vale este)` : ''}</span></div>
-        <label class="small">Cuántos <input type="number" min="0" step="1" data-nom value="${x.nominal}"></label>
+        <label class="small">${isVeh(e) ? 'Máximo en el mapa' : 'Cuántos'} <input type="number" min="0" step="1" data-nom value="${x.nominal}"></label>
         ${posTxt(e)}
         <details class="more"><summary class="muted small">más</summary>
           <label>Mínimo <input type="number" min="0" step="1" data-min value="${x.min}"></label>
-          <label>Máximo <input type="number" min="0" step="1" data-max value="${x.max}"></label>
+          <label>Máximo <input type="number" min="0" step="1" data-max value="${x.max}"></label>${x.safe0 != null ? `<label title="Distancia mínima entre dos vehículos de este evento">Separación (saferadius) <input type="number" min="0" step="10" data-safe value="${x.safe}"> m</label>` : ''}
           <span class="muted">${e.children.map(c => `${esc(c.type)} (${c.min}–${c.max})`).join(', ') || 'sin modelos'}</span>
-        </details>${openPos.has(key(e.name)) ? posPanel(e) : ''}</div>`;
+        </details>${isVeh(e) ? `<div class="evmodels">${e.children.map(c => `<label class="small" title="Máximo de este modelo dentro del evento">${esc(c.type)} máx. <input type="number" min="0" step="1" data-cmax="${esc(c.type)}" value="${x.cmax[c.type]}"></label>`).join('')}</div>${vehHelp(e)}` : ''}${openPos.has(key(e.name)) ? posPanel(e) : ''}</div>`;
     };
     const counts = {}; for (const e of list) counts[evGroup(e.name)] = (counts[evGroup(e.name)] || 0) + 1;
     const b = await modal('🎚️ Eventos de mi servidor', `
@@ -2065,6 +2082,8 @@
           else if (e.target.dataset.nom !== undefined) x.nominal = v;
           else if (e.target.dataset.min !== undefined) x.min = v;
           else if (e.target.dataset.max !== undefined) x.max = v;
+          else if (e.target.dataset.cmax !== undefined) x.cmax[e.target.dataset.cmax] = v;
+          else if (e.target.dataset.safe !== undefined) x.safe = v;
           return r;
         };
         body.oninput = e => { if (e.target.id !== 'evQ' && !e.target.matches('[data-posin],[data-posa]')) take(e); };
@@ -2115,7 +2134,7 @@
       const d = DIAG.lineDiff(e.block, r.block);
       const what = [];
       if (x.active !== e.active) what.push(x.active ? 'se prende' : 'se apaga');
-      if (x.nominal !== e.nominal) what.push(`cuántos ${e.nominal} → ${x.nominal}`);
+      if (x.nominal !== e.nominal) what.push(`${/^Vehicle/i.test(e.name) ? 'máximo en el mapa' : 'cuántos'} ${e.nominal} → ${x.nominal}`);
       changes.push({ rel: e.rel, head: `── ${e.name}: ${what.join(', ') || 'mín/máx'}${r.notes.length ? ' (' + r.notes.join('; ') + ')' : ''}`, del: d.del, add: d.add });
     }
     await reviewAndSave(mis, files, T, changes, '🎚️ Revisa los cambios de eventos');

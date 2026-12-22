@@ -248,3 +248,8 @@ h2.hsec{font-size:15px;margin:16px 0 6px;color:var(--muted);font-weight:600}
 .evp.nw{color:#7fc3f0}
 .evp button{border:0;background:transparent;color:var(--muted);font-size:14px;padding:0 6px}
 input.err{border-color:var(--bad)}
+.evmodels{grid-column:2/5;display:flex;gap:12px;flex-wrap:wrap}
+.evmodels input{width:55px}
+.evhelp{grid-column:2/5;font-size:12px;color:var(--muted);line-height:1.4}
+.evhelp b{color:var(--fg,#ddd)}
+.evhelp.bad,.evhelp .bad{color:var(--bad)}

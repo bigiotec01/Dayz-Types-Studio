@@ -3,6 +3,9 @@
 ## 2.6.2
 
 - **📍 Ubicaciones en Eventos de mi servidor**: en cada evento (por ejemplo las avionetas) toca **📍 N posiciones** para ver sus lugares en el mapa, agregar uno nuevo tocando el mapa o pegando las coordenadas de iZurvive (con giro opcional, útil en pistas) y quitar los que no quieras. Solo cambia esas líneas de `cfgeventspawns.xml`; tus comentarios y lo demás se quedan igual.
+- **Vehículos explicados fácil**: "Máximo en el mapa" (total, cuenta también los que los jugadores se llevaron), "lugares de spawn" (cuántos esperan a la vez), **máximo por modelo** (ej. del 182 no más de 3) y una frase que te dice qué va a pasar. Avisa si los máximos por modelo no llegan al total.
+- Avisa cuando dos lugares están más cerca que la **separación (saferadius)** del evento (solo saldría uno) y la puedes cambiar en "más".
+- El diagnóstico del log ya no dice que tener más vehículos que lugares es un error: es normal si quieres que se repongan cuando se los llevan.
 
 ## 2.6.1
 
