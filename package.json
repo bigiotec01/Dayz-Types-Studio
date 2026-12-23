@@ -1,7 +1,7 @@
 {
   "name": "dayz-types-studio",
   "productName": "DayZ Types Studio",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "description": "Editor visual para DayZ: types.xml, cfgspawnabletypes.xml, events.xml, cfgeventspawns.xml y globals.xml desde tus PBO, con conexión SFTP/FTP a tu servidor y diagnóstico de logs.",
   "main": "main.js",
   "scripts": {
@@ -46,6 +46,7 @@
       "ftp.js",
       "mission.js",
       "pbo.js",
+      "extras/**",
       "app/**/*",
       "build/icon.png",
       "LICENSE"

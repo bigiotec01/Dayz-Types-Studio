@@ -375,6 +375,17 @@ function serverRoot(cfg) {
   const mp = String(cfg.missionPath || ''), i = mp.toLowerCase().lastIndexOf('/mpmissions');
   return i > 0 ? mp.slice(0, i) : (i === 0 ? '/' : null);
 }
+// sube el mod de servidor @LZ_Conteo (viene dentro de la app) a la raíz del servidor
+async function installConteo(cfg, localDir) {
+  const root = serverRoot(cfg); if (!root) throw new Error('No sé dónde está la raíz del servidor (revisa la carpeta de la misión).');
+  return withClient(cfg, async S => {
+    const base = rjoin(root, '@LZ_Conteo');
+    await S.ensureDir(rjoin(base, 'addons'));
+    await S.write(path.join(localDir, 'mod.cpp'), rjoin(base, 'mod.cpp'));
+    await S.write(path.join(localDir, 'addons', 'LZ_Conteo.pbo'), rjoin(base, 'addons/LZ_Conteo.pbo'));
+    return { ok: true, remote: base };
+  });
+}
 async function listMods(cfg) {
   const root = serverRoot(cfg);
   if (!root) throw new Error('No sé dónde está la carpeta del servidor: la carpeta de la misión debe estar dentro de "mpmissions".');
@@ -418,7 +429,7 @@ async function getProfileFile(cfg, rel) {
     let ls; try { ls = await S.list(dir); } catch (_) { return { found: false }; }
     const f = ls.find(x => x.isFile && x.name.toLowerCase() === name.toLowerCase());
     if (!f || f.size > 4 * 1024 * 1024) return { found: false };
-    return { found: true, path: rjoin(dir, f.name), text: (await S.read(rjoin(dir, f.name), f.size)).toString('utf8') };
+    return { found: true, path: rjoin(dir, f.name), date: f.modifiedAt ? new Date(f.modifiedAt).getTime() : null, text: (await S.read(rjoin(dir, f.name), f.size)).toString('utf8') };
   });
 }
 
@@ -455,4 +466,4 @@ async function getProfileJson(cfg, sub) {
   });
 }
 
-module.exports = { putProfileFile, getProfileFile, listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };
+module.exports = { installConteo, putProfileFile, getProfileFile, listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };

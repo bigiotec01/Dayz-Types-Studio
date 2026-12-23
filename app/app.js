@@ -3158,6 +3158,65 @@
     renderPanel();
   }
 
+  // ---------- 2.6.3: 🔢 cuántos hay en el mapa (mod de servidor @LZ_Conteo) ----------
+  function parseConteo(text) {
+    const out = {}; let ok = false;
+    for (const ln of String(text || '').split(/\r?\n/)) { if (ln.startsWith('#')) { if (ln.startsWith('#LZ_Conteo') || ln.startsWith('#fin')) ok = true; continue; } const m = ln.match(/^([^\t]+)\t(\d+)\s*$/); if (m) out[m[1]] = +m[2]; }
+    return ok ? out : null;
+  }
+  async function conteoInstallInfo(why) {
+    const b = await modal('🔢 Cuántos hay en el mapa', `
+      <p>${why}</p>
+      <p>DayZ no guarda en ningún archivo cuántos items hay ahora mismo. Para saberlo, el servidor tiene que contarlos. Para eso está <b>@LZ_Conteo</b>, un mod pequeño <b>solo de servidor</b> (los jugadores no lo descargan): cuenta cada item y vehículo cuando aparece o desaparece, y cada 2 minutos deja la lista en <code>profiles/LZ_Conteo/conteo.txt</code>, que es lo que lee este botón.</p>
+      <ol class="small">
+        <li>Toca <b>Subir @LZ_Conteo a mi servidor</b> (lo pongo al lado de tus otros mods).</li>
+        <li>En el panel de Pingperfect, en los parámetros de arranque, agrega <code>@LZ_Conteo</code> a <b>-serverMod=</b> (como hiciste con @RaidControl). Ej.: <code>-serverMod=@RaidControl;@LZ_Conteo</code></li>
+        <li>Reinicia. A los 2 minutos de arrancar ya puedes buscar aquí.</li>
+      </ol>
+      <p class="muted small">Recomendado: pruébalo primero en tu servidor local. Cuenta lo que existe en el servidor: en el suelo, en bases y lo que llevan los jugadores (incluye los guardados). No cambia nada del juego.</p>`, { okText: '☁️ Subir @LZ_Conteo a mi servidor' });
+    if (!b) return;
+    const r = await withBusy('Subiendo @LZ_Conteo…', () => window.dzapi.srvInstallConteo());
+    if (!r || !r.ok) return info('No se pudo subir', `<p>${esc((r && r.error) || 'Error')}</p>`);
+    addHistory({ title: 'Subí el mod @LZ_Conteo', files: ['@LZ_Conteo'] }); renderPanel();
+    await info('✔ Subido', `<p>Quedó en <code>${esc(r.remote)}</code>.</p><p>Ahora agrega <code>@LZ_Conteo</code> a <b>-serverMod=</b> en Pingperfect y reinicia.</p>`);
+  }
+  async function openConteo(q0) {
+    if (!hasSrvApi()) return info('Cuántos hay', '<p>Esto funciona en la app de escritorio.</p>');
+    await loadSrv();
+    if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos de tu servidor en la pestaña <b>7. Servidor</b>.</p>'); }
+    if (!srv.logsPath) return info('Falta la carpeta de logs', '<p>En <b>7. Servidor</b> pon la carpeta de logs/profiles (ej. <code>/192.169.89.52_2302/profiles</code>). Ahí deja su lista el mod.</p>');
+    const r = await withBusy('Leyendo el conteo del servidor…', () => window.dzapi.srvConteo());
+    if (!r || !r.ok) return info('No pude leer', `<p>${esc((r && r.error) || 'Error')}</p>`);
+    const C = r.found ? parseConteo(r.text) : null;
+    if (!C) return conteoInstallInfo(r.found ? 'El archivo del conteo está vacío o a medias. Espera 2 minutos y vuelve a intentar.' : 'Todavía no encuentro el conteo en tu servidor.');
+    // nominal/min de tu misión para comparar (si ya la bajé)
+    const NOM = {};
+    try { if (DG.res) for (const t of Object.values(lastTypes(DG.res.files, DG.res.order))) NOM[key(t.name)] = t; } catch (_) { }
+    const names = Object.keys(C).sort((a, b) => a.localeCompare(b));
+    const total = Object.values(C).reduce((a, n) => a + n, 0);
+    const age = r.date ? Date.now() - r.date : null;
+    const old = age != null && age > 10 * 60e3;
+    const render = q => {
+      const k = key(q.trim()); if (!k) return '<p class="muted small">Escribe un nombre, por ejemplo <code>AKM</code>, <code>AK</code>, <code>Cessna</code> o <code>LZ_G36</code>.</p>';
+      const exact = names.filter(n => key(n) === k), part = names.filter(n => key(n) !== k && key(n).includes(k)).sort((a, b) => C[b] - C[a]);
+      const L = exact.concat(part).slice(0, 80);
+      if (!L.length) return `<p>No hay ninguno de <b>${esc(q)}</b> en el servidor ahora mismo.</p><p class="muted small">Si estás seguro del nombre, es que hay 0. Revisa el nombre exacto con 🔎 Buscar item.</p>`;
+      const sum = L.reduce((a, n) => a + C[n], 0);
+      return `${L.length > 1 ? `<p><b>${nf(sum)}</b> en total entre ${L.length} tipo(s) que contienen "${esc(q)}".</p>` : ''}
+        <table class="ctab"><tr><th>Item</th><th>Hay ahora</th><th>Nominal (mín)</th></tr>${L.map(n => { const t = NOM[key(n)]; const nom = t ? +t.nominal || 0 : null;
+          return `<tr><td><code>${esc(n)}</code></td><td><b class="big">${nf(C[n])}</b></td><td>${t ? `${nom} (${+t.min || 0})${nom && C[n] > nom ? ' <span class="muted small" title="Pasa del nominal porque cuenta también lo que tienen los jugadores y lo de eventos">↑</span>' : ''}` : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}</table>
+        ${part.length + exact.length > 80 ? '<p class="muted small">Muestro los primeros 80; escribe algo más exacto.</p>' : ''}`;
+    };
+    await modal('🔢 Cuántos hay en el mapa', `
+      <div class="row" style="gap:8px"><input id="ctQ" list="ctList" placeholder="Escribe el item, ej. AKM" style="flex:1" value="${esc(q0 || '')}"><datalist id="ctList">${names.slice(0, 9000).map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+      <p class="small ${old ? 'bad' : 'muted'}" style="margin:6px 0">Conteo del servidor ${age != null ? ago(r.date) : ''} · ${nf(names.length)} tipos · ${nf(total)} objetos. Se actualiza cada 2 minutos.${old ? ' ⚠ Es viejo: ¿el servidor está apagado o se quitó @LZ_Conteo?' : ''}</p>
+      <div id="ctOut"></div>
+      <p class="muted small">Cuenta todo lo que existe en el servidor: en el suelo, en bases, en vehículos y lo que llevan los jugadores (también los desconectados). ${Object.keys(NOM).length ? '' : 'Para ver el nominal al lado, toca antes "Revisar misión".'}</p>`, {
+      wide: true, okText: 'Cerrar', noCancel: true,
+      onOpen: body => { const q = $('#ctQ', body), out = $('#ctOut', body); const go = () => { out.innerHTML = render(q.value); }; q.oninput = go; q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); setTimeout(() => q.focus(), 30); }
+    });
+  }
+
   // ---------- 2.6: panel de inicio, buscador e historial ----------
   const STATUS_KEY = 'dzts-status';
   const getStatus = () => { try { return JSON.parse(localStorage.getItem(STATUS_KEY)) || {}; } catch (_) { return {}; } };
@@ -3218,6 +3277,7 @@
   };
   // buscador de tareas
   const TASKS = [
+    ['🔢 Cuántos hay en el mapa', 'cuantos hay mapa contar conteo cantidad existen ahora spawneados spawneadas exponiadas cuantas', () => openConteo()],
     ['📦 Agregar un mod nuevo', 'agregar mod nuevo pbo importar', () => showTab('import')],
     ['🔫 Agregar un arma nueva', 'arma nueva rifle pistola agregar pbo cargador mira supresor', () => addWeapon()],
     ['🚗 Poner un vehículo en el mapa', 'vehiculo carro auto camion avion avioneta helicoptero bote poner mapa posiciones', () => placeVehicle()],
@@ -3270,6 +3330,7 @@
   $('#hMsg').onclick = () => openMessages();
   $('#hZones').onclick = () => openZones();
   $('#hPre').onclick = () => preRestartCheck();
+  $('#hCount').onclick = () => openConteo();
 
   // Ayuda ❓ en lenguaje simple
   const HELP = {

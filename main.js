@@ -308,6 +308,17 @@ ipcMain.handle('srv-logs', wrap(async () => { const cfg = srvWithPass(); if (!cf
 ipcMain.handle('srv-log', wrap(async (e, name, maxMB) => Object.assign({ ok: true, name }, await FTP.getLog(srvWithPass(), name, maxMB ? Math.min(24, Math.max(1, +maxMB)) * 1024 * 1024 : undefined))));
 ipcMain.handle('srv-expansion-spawn', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) return { ok: true, found: false }; return Object.assign({ ok: true }, await FTP.getProfileFile(cfg, 'ExpansionMod/Settings/SpawnSettings.json')); }));
 ipcMain.handle('srv-put-profile', wrap(async (e, rel, content) => { const cfg = srvWithPass(); if (!cfg.logsPath) throw new Error('Falta la carpeta de logs/profiles en el servidor.'); if (!/^ExpansionMod\/Loadouts\/[\w .-]+\.json$/i.test(String(rel))) throw new Error('Solo se pueden cambiar loadouts de Expansion.'); JSON.parse(String(content)); return FTP.putProfileFile(cfg, rel, String(content)); }));
+ipcMain.handle('srv-conteo', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) return { ok: true, found: false, noLogs: true }; return Object.assign({ ok: true }, await FTP.getProfileFile(cfg, 'LZ_Conteo/conteo.txt')); }));
+ipcMain.handle('srv-install-conteo', wrap(async () => {
+  // dentro del instalador los archivos están en app.asar: los copio a una carpeta temporal para subirlos
+  const src = path.join(__dirname, 'extras', '@LZ_Conteo'), tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lzc-'));
+  try {
+    fs.mkdirSync(path.join(tmp, 'addons'));
+    fs.writeFileSync(path.join(tmp, 'mod.cpp'), fs.readFileSync(path.join(src, 'mod.cpp')));
+    fs.writeFileSync(path.join(tmp, 'addons', 'LZ_Conteo.pbo'), fs.readFileSync(path.join(src, 'addons', 'LZ_Conteo.pbo')));
+    return await FTP.installConteo(srvWithPass(), tmp);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}));
 ipcMain.handle('srv-loadouts', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) throw new Error('Falta la carpeta de logs/profiles en el servidor.'); return Object.assign({ ok: true }, await FTP.getProfileJson(cfg, 'ExpansionMod/Loadouts')); }));
 ipcMain.handle('pick-json-folder', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
