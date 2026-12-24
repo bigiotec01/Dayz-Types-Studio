@@ -3159,10 +3159,18 @@
   }
 
   // ---------- 2.6.3: 🔢 cuántos hay en el mapa (mod de servidor @LZ_Conteo) ----------
+  // conteo.txt v2: tipo, suelo, jugadores, guardado. v1 (viejo): tipo, total
   function parseConteo(text) {
-    const out = {}; let ok = false;
-    for (const ln of String(text || '').split(/\r?\n/)) { if (ln.startsWith('#')) { if (ln.startsWith('#LZ_Conteo') || ln.startsWith('#fin')) ok = true; continue; } const m = ln.match(/^([^\t]+)\t(\d+)\s*$/); if (m) out[m[1]] = +m[2]; }
-    return ok ? out : null;
+    const out = {}; let ok = false, v2 = false;
+    for (const ln of String(text || '').split(/\r?\n/)) {
+      if (ln.startsWith('#')) { if (/^#(LZ_Conteo|fin)/.test(ln)) ok = true; if (/^#LZ_Conteo v2/.test(ln)) v2 = true; continue; }
+      const c = ln.split('\t'); if (c.length < 2 || !c[0]) continue;
+      const n = c.slice(1).map(x => +x || 0);
+      out[c[0]] = c.length >= 4 ? { suelo: n[0], jug: n[1], guard: n[2] } : { suelo: null, jug: null, guard: null, total: n[0] };
+    }
+    if (!ok) return null;
+    for (const v of Object.values(out)) if (v.total == null) v.total = v.suelo + v.jug + v.guard;
+    out.__v2 = v2; return out;
   }
   async function conteoInstallInfo(why) {
     const b = await modal('🔢 Cuántos hay en el mapa', `
@@ -3188,30 +3196,32 @@
     const r = await withBusy('Leyendo el conteo del servidor…', () => window.dzapi.srvConteo());
     if (!r || !r.ok) return info('No pude leer', `<p>${esc((r && r.error) || 'Error')}</p>`);
     const C = r.found ? parseConteo(r.text) : null;
+    const V2 = C && C.__v2; if (C) delete C.__v2;
     if (!C) return conteoInstallInfo(r.found ? 'El archivo del conteo está vacío o a medias. Espera 2 minutos y vuelve a intentar.' : 'Todavía no encuentro el conteo en tu servidor.');
     // nominal/min de tu misión para comparar (si ya la bajé)
     const NOM = {};
     try { if (DG.res) for (const t of Object.values(lastTypes(DG.res.files, DG.res.order))) NOM[key(t.name)] = t; } catch (_) { }
     const names = Object.keys(C).sort((a, b) => a.localeCompare(b));
-    const total = Object.values(C).reduce((a, n) => a + n, 0);
+    const main = v => V2 ? v.suelo : v.total, total = Object.values(C).reduce((a, v) => a + main(v), 0);
     const age = r.date ? Date.now() - r.date : null;
     const old = age != null && age > 10 * 60e3;
     const render = q => {
       const k = key(q.trim()); if (!k) return '<p class="muted small">Escribe un nombre, por ejemplo <code>AKM</code>, <code>AK</code>, <code>Cessna</code> o <code>LZ_G36</code>.</p>';
-      const exact = names.filter(n => key(n) === k), part = names.filter(n => key(n) !== k && key(n).includes(k)).sort((a, b) => C[b] - C[a]);
+      const exact = names.filter(n => key(n) === k), part = names.filter(n => key(n) !== k && key(n).includes(k)).sort((a, b) => main(C[b]) - main(C[a]));
       const L = exact.concat(part).slice(0, 80);
       if (!L.length) return `<p>No hay ninguno de <b>${esc(q)}</b> en el servidor ahora mismo.</p><p class="muted small">Si estás seguro del nombre, es que hay 0. Revisa el nombre exacto con 🔎 Buscar item.</p>`;
-      const sum = L.reduce((a, n) => a + C[n], 0);
-      return `${L.length > 1 ? `<p><b>${nf(sum)}</b> en total entre ${L.length} tipo(s) que contienen "${esc(q)}".</p>` : ''}
-        <table class="ctab"><tr><th>Item</th><th>Hay ahora</th><th>Nominal (mín)</th></tr>${L.map(n => { const t = NOM[key(n)]; const nom = t ? +t.nominal || 0 : null;
-          return `<tr><td><code>${esc(n)}</code></td><td><b class="big">${nf(C[n])}</b></td><td>${t ? `${nom} (${+t.min || 0})${nom && C[n] > nom ? ' <span class="muted small" title="Pasa del nominal porque cuenta también lo que tienen los jugadores y lo de eventos">↑</span>' : ''}` : '<span class="muted small">—</span>'}</td></tr>`; }).join('')}</table>
+      const sum = L.reduce((a, n) => a + main(C[n]), 0);
+      const nomCell = n => { const t = NOM[key(n)]; return t ? `${+t.nominal || 0} (${+t.min || 0})` : '<span class="muted small">—</span>'; };
+      return `${L.length > 1 ? `<p><b>${nf(sum)}</b> ${V2 ? 'en el mundo' : 'en total'} entre ${L.length} tipo(s) que contienen "${esc(q)}".</p>` : ''}
+        <table class="ctab"><tr><th>Item</th>${V2 ? '<th>🌍 En el mundo</th><th class="muted">Jugadores</th><th class="muted">Guardado</th>' : '<th>Hay ahora</th>'}<th>Nominal (mín)</th></tr>${L.map(n => { const v = C[n];
+          return `<tr><td><code>${esc(n)}</code></td>${V2 ? `<td><b class="big">${nf(v.suelo)}</b></td><td class="muted">${nf(v.jug)}</td><td class="muted">${nf(v.guard)}</td>` : `<td><b class="big">${nf(v.total)}</b></td>`}<td>${nomCell(n)}</td></tr>`; }).join('')}</table>
         ${part.length + exact.length > 80 ? '<p class="muted small">Muestro los primeros 80; escribe algo más exacto.</p>' : ''}`;
     };
     await modal('🔢 Cuántos hay en el mapa', `
       <div class="row" style="gap:8px"><input id="ctQ" list="ctList" placeholder="Escribe el item, ej. AKM" style="flex:1" value="${esc(q0 || '')}"><datalist id="ctList">${names.slice(0, 9000).map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
-      <p class="small ${old ? 'bad' : 'muted'}" style="margin:6px 0">Conteo del servidor ${age != null ? ago(r.date) : ''} · ${nf(names.length)} tipos · ${nf(total)} objetos. Se actualiza cada 2 minutos.${old ? ' ⚠ Es viejo: ¿el servidor está apagado o se quitó @LZ_Conteo?' : ''}</p>
+      <p class="small ${old ? 'bad' : 'muted'}" style="margin:6px 0">Conteo del servidor ${age != null ? ago(r.date) : ''} · ${nf(names.length)} tipos · ${nf(total)} objetos ${V2 ? 'en el mundo' : ''}. Se actualiza cada 2 minutos.${old ? ' ⚠ Es viejo: ¿el servidor está apagado o se quitó @LZ_Conteo?' : ''}</p>
       <div id="ctOut"></div>
-      <p class="muted small">Cuenta todo lo que existe en el servidor: en el suelo, en bases, en vehículos y lo que llevan los jugadores (también los desconectados). ${Object.keys(NOM).length ? '' : 'Para ver el nominal al lado, toca antes "Revisar misión".'}</p>`, {
+      <p class="muted small">${V2 ? '🌍 <b>En el mundo</b>: lo que está suelto ahora mismo (loot en el suelo y vehículos). <b>Jugadores</b>: lo que llevan encima (también desconectados). <b>Guardado</b>: dentro de carpas, barriles, carros o puesto en puertas.' : '⚠ Tu servidor tiene el conteo viejo (todo junto). Actualiza LZ_Pack para ver separado lo que está en el mundo.'} ${Object.keys(NOM).length ? '' : 'Para ver el nominal al lado, toca antes "Revisar misión".'}</p>`, {
       wide: true, okText: 'Cerrar', noCancel: true,
       onOpen: body => { const q = $('#ctQ', body), out = $('#ctOut', body); const go = () => { out.innerHTML = render(q.value); }; q.oninput = go; q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); setTimeout(() => q.focus(), 30); }
     });

@@ -1,29 +1,28 @@
-// LZ_Conteo: cuenta cuántos objetos de cada tipo existen en el servidor (suelo, bases y jugadores).
-// Solo servidor. Suma al crearse (EEInit) y resta al borrarse (EEDelete).
+// LZ_Conteo: lleva la lista de objetos vivos del servidor (items y vehículos).
+// Al guardar los separa en: suelo (sueltos en el mundo), jugadores y guardado (carpas, barriles, puertas, carros).
 class LZ_Conteo
 {
-	static ref map<string, int> s_Cuenta;
+	static ref map<EntityAI, int> s_Vivos;
 
-	static map<string, int> Cuenta()
+	static map<EntityAI, int> Vivos()
 	{
-		if (!s_Cuenta)
-			s_Cuenta = new map<string, int>;
-		return s_Cuenta;
+		if (!s_Vivos)
+			s_Vivos = new map<EntityAI, int>;
+		return s_Vivos;
 	}
 
-	static void Sumar(EntityAI ent, int delta)
+	static void Agregar(EntityAI ent)
 	{
 		if (!ent || !GetGame() || !GetGame().IsServer())
 			return;
-		string tipo = ent.GetType();
-		map<string, int> m = Cuenta();
-		int n = 0;
-		m.Find(tipo, n);
-		n = n + delta;
-		if (n <= 0)
-			m.Remove(tipo);
-		else
-			m.Set(tipo, n);
+		Vivos().Set(ent, 1);
+	}
+
+	static void Quitar(EntityAI ent)
+	{
+		if (!ent || !s_Vivos)
+			return;
+		s_Vivos.Remove(ent);
 	}
 }
 
@@ -32,13 +31,13 @@ modded class ItemBase
 	override void EEInit()
 	{
 		super.EEInit();
-		LZ_Conteo.Sumar(this, 1);
+		LZ_Conteo.Agregar(this);
 	}
 
 	override void EEDelete(EntityAI parent)
 	{
+		LZ_Conteo.Quitar(this);
 		super.EEDelete(parent);
-		LZ_Conteo.Sumar(this, -1);
 	}
 }
 
@@ -47,12 +46,12 @@ modded class CarScript
 	override void EEInit()
 	{
 		super.EEInit();
-		LZ_Conteo.Sumar(this, 1);
+		LZ_Conteo.Agregar(this);
 	}
 
 	override void EEDelete(EntityAI parent)
 	{
+		LZ_Conteo.Quitar(this);
 		super.EEDelete(parent);
-		LZ_Conteo.Sumar(this, -1);
 	}
 }

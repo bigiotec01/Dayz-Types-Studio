@@ -1,5 +1,10 @@
 # Cambios
 
+## 2.6.4
+
+- **🔢 Cuántos hay en el mapa** ahora separa: 🌍 **en el mundo** (lo que está suelto ahora mismo: loot en el suelo y vehículos), **jugadores** (lo que llevan encima) y **guardado** (carpas, barriles, carros, puesto en puertas). El número grande es lo que está en el mundo.
+- Conteo v2 (LZ_Conteo): hay que actualizar el LZ_Pack del servidor para verlo separado.
+
 ## 2.6.3
 
 - **🔢 Cuántos hay en el mapa**: escribe un item (ej. `AKM`, o `AK` para ver todos los que lo contienen) y te dice cuántos existen ahora mismo en tu servidor, con su nominal al lado.
