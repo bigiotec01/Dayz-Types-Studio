@@ -890,5 +890,49 @@
     return { groups: Object.keys(okGroup).length, points: pts, perGroup, why: !uses.length ? 'no tiene ninguna zona (usage)' : !Object.keys(okGroup).length ? 'ningún edificio acepta esa zona + categoría' + (tags.length ? ' + tag' : '') : !pts.length ? 'ningún edificio de esas zonas está en los tiers que tiene' : '' };
   }
 
-  window.DIAG = { protoGroups, whereSpawns, initGear, initGearApply, analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
+
+  // ---- con qué piezas sale cada vehículo (cfgspawnabletypes: <attachments chance>) ----
+  const PART_KINDS = [['wheel', /wheel|rueda/i], ['battery', /battery|bateria/i], ['plug', /sparkplug|glowplug|bujia/i], ['radiator', /radiator/i], ['light', /headlight|h7|halogen|bulb/i], ['door', /door/i], ['hood', /hood/i], ['trunk', /trunk/i]];
+  const partKind = n => { for (const [k, re] of PART_KINDS) if (re.test(n)) return k; return 'other'; };
+  function vehicleSpawnables(files, order, vehicleNames) {
+    const VN = new Set([...(vehicleNames || [])].map(key)), out = {};
+    for (const rel of (order.spawnabletypes || [])) {
+      const t = String(files[rel] || '');
+      for (const m of t.matchAll(/<type\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/type>/gi)) {
+        const inner = m[2].replace(/<!--[\s\S]*?-->/g, ''), groups = [];
+        for (const g of inner.matchAll(/<attachments\b([^>]*)>([\s\S]*?)<\/attachments>/gi)) {
+          const gc = g[1].match(/chance\s*=\s*"([\d.]+)"/i), items = [...g[2].matchAll(/<item\s+name\s*=\s*"([^"]+)"(?:[^>]*?chance\s*=\s*"([\d.]+)")?/gi)].map(x => ({ name: x[1], chance: x[2] == null ? 1 : +x[2] }));
+          if (!items.length) continue;
+          groups.push({ chance: gc ? +gc[1] : 1, items, kind: partKind(items[0].name) });
+        }
+        const isVeh = VN.has(key(m[1])) || groups.some(g => g.kind === 'wheel') && groups.some(g => ['battery', 'plug', 'radiator'].includes(g.kind));
+        if (!isVeh) continue;
+        const dm = m[2].match(/<damage\s+min\s*=\s*"([\d.]+)"\s+max\s*=\s*"([\d.]+)"/i);
+        out[key(m[1])] = { name: m[1], rel, block: m[0], groups, damage: dm ? { min: +dm[1], max: +dm[2] } : null };
+      }
+    }
+    return Object.values(out).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  // efectiva de un grupo = chance del grupo × la del item (si tiene uno solo)
+  const groupPct = g => Math.round(g.chance * (g.items.length === 1 ? g.items[0].chance : 1) * 100);
+  function setVehicleParts(block, pctByKind, damage) {
+    const f2 = n => (Math.round(n * 100) / 100).toFixed(2);
+    let b = block.replace(/<attachments\b([^>]*)>([\s\S]*?)<\/attachments>/gi, (all, attrs, inner) => {
+      const items = [...inner.matchAll(/<item\s+name\s*=\s*"([^"]+)"/gi)]; if (!items.length) return all;
+      const k = partKind(items[0][1]); if (pctByKind[k] == null) return all;
+      const p = Math.max(0, Math.min(100, +pctByKind[k])) / 100;
+      const na = /chance\s*=\s*"/i.test(attrs) ? attrs.replace(/chance\s*=\s*"[\d.]+"/i, `chance="${f2(p)}"`) : ` chance="${f2(p)}"${attrs}`;
+      // con un solo item, su chance pasa a 1 para que el % sea exactamente el del grupo
+      const ni = items.length === 1 ? inner.replace(/(<item\s+name\s*=\s*"[^"]+"[^>]*?)chance\s*=\s*"[\d.]+"/i, '$1chance="1.00"') : inner;
+      return `<attachments${na}>${ni}</attachments>`;
+    });
+    if (damage) {
+      const tag = `<damage min="${f2(damage.min)}" max="${f2(damage.max)}"/>`;
+      if (/<damage\b[^>]*\/?>/i.test(b)) b = b.replace(/<damage\b[^>]*\/?>/i, tag);
+      else b = b.replace(/(<type\s+name\s*=\s*"[^"]+"\s*>)(\s*)/i, `$1$2${tag}$2`);
+    }
+    return b;
+  }
+
+  window.DIAG = { vehicleSpawnables, setVehicleParts, groupPct, partKind, protoGroups, whereSpawns, initGear, initGearApply, analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
 })();

@@ -294,3 +294,5 @@ body.onhome .hdr-right{display:none}
 .homefoot{display:flex;justify-content:center;gap:6px;align-items:center;margin:14px 0 30px;flex-wrap:wrap}
 .linkbtn{background:none;border:0;color:var(--acc,#7fb53a);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
 .hgroup[hidden]{display:none}
+.prow{display:grid;grid-template-columns:170px 1fr 56px 170px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.prow .pval{font-weight:600;text-align:right}

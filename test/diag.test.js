@@ -200,3 +200,26 @@ test('dónde sale: cruza mapgroupproto con mapgrouppos y respeta zona, categorí
   assert.match(DIAG.whereSpawns({ usage: ['ContaminatedArea'], category: 'weapons', value: ['Tier4'] }, proto, mgp, tierAt).why, /ningún edificio/);
   assert.equal(DIAG.whereSpawns({ usage: ['Military'], category: 'food' }, proto, mgp, tierAt).points.length, 0);
 });
+
+test('piezas de vehículos: lee y cambia el % de batería, bujía y llantas sin tocar lo demás', () => {
+  const sp = `<spawnabletypes>
+	<type name="CivilianSedan">
+		<attachments chance="1.00"><item name="CivSedanWheel" chance="1.00" /></attachments>
+		<attachments chance="1.00"><item name="CivSedanWheel" chance="1.00" /></attachments>
+		<attachments chance="0.70"><item name="CarBattery" chance="1.00" /></attachments>
+		<attachments chance="1.00"><item name="SparkPlug" chance="0.50" /></attachments>
+		<attachments chance="0.80"><item name="CivSedanDoors_Driver" chance="0.50" /><item name="CivSedanDoors_Driver_Black" chance="0.50" /></attachments>
+	</type>
+	<type name="AKM"><attachments chance="0.3"><item name="AK_WoodBttstck" chance="1"/></attachments></type>
+</spawnabletypes>`;
+  const V = DIAG.vehicleSpawnables({ 'cfgspawnabletypes.xml': sp }, { spawnabletypes: ['cfgspawnabletypes.xml'] }, []);
+  assert.equal(V.length, 1); assert.equal(V[0].name, 'CivilianSedan');
+  const pct = k => V[0].groups.filter(g => g.kind === k).map(DIAG.groupPct);
+  assert.deepEqual(pct('wheel'), [100, 100]); assert.deepEqual(pct('battery'), [70]); assert.deepEqual(pct('plug'), [50]); assert.deepEqual(pct('door'), [80]);
+  const nb = DIAG.setVehicleParts(V[0].block, { battery: 30, plug: 25 }, { min: 0.2, max: 0.6 });
+  assert.match(nb, /<attachments chance="0\.30"><item name="CarBattery" chance="1\.00" \/>/);
+  assert.match(nb, /<attachments chance="0\.25"><item name="SparkPlug" chance="1\.00" \/>/);
+  assert.match(nb, /<attachments chance="1\.00"><item name="CivSedanWheel"/);
+  assert.match(nb, /<attachments chance="0\.80"><item name="CivSedanDoors_Driver" chance="0\.50"/);
+  assert.match(nb, /<type name="CivilianSedan">\s*<damage min="0\.20" max="0\.60"\/>/);
+});

@@ -3482,6 +3482,61 @@
   setTimeout(conteoTick, 25000); setInterval(conteoTick, 60 * 60e3);
   setTimeout(dailyTick, 90000); setInterval(dailyTick, 3 * 60 * 60e3);
 
+  // ---------- 2.9: 🔧 con qué piezas sale cada vehículo ----------
+  const PART_ES = { wheel: '🛞 Llantas', battery: '🔋 Batería', plug: '⚡ Bujía', radiator: '💧 Radiador', light: '💡 Focos', door: '🚪 Puertas', hood: '🔧 Capó', trunk: '🧳 Maletero', other: '🔩 Otras piezas' };
+  const PART_ORDER = ['battery', 'plug', 'radiator', 'wheel', 'light', 'door', 'hood', 'trunk', 'other'];
+  async function openVehicleParts() {
+    if (!hasSrvApi()) return info('Piezas', '<p>Esto funciona en la app de escritorio.</p>');
+    const M = await toolMission('🔧 Con qué sale cada vehículo');
+    if (!M) return;
+    if (!(M.order.spawnabletypes || []).some(r => M.files[r] != null)) return info('Falta cfgspawnabletypes.xml', '<p>Tu misión no tiene <code>cfgspawnabletypes.xml</code>, que es donde se dice con qué piezas sale cada vehículo.</p>');
+    const vnames = new Set();
+    for (const rel of M.order.events) for (const m of String(M.files[rel] || '').matchAll(/<event\s+name\s*=\s*"Vehicle[^"]*"\s*>([\s\S]*?)<\/event>/gi)) for (const c of m[1].matchAll(/type\s*=\s*"([^"]+)"/gi)) vnames.add(c[1]);
+    const V = DIAG.vehicleSpawnables(M.files, M.order, vnames);
+    if (!V.length) return info('Sin vehículos', '<p>No encontré vehículos en tu <code>cfgspawnabletypes.xml</code>.</p>');
+    let target = 'ALL';
+    const touched = {}, val = {}; let dmgTouched = false, dmg = { min: 0, max: 0 };
+    const list = () => target === 'ALL' ? V : V.filter(v => v.name === target);
+    const stats = () => { const S2 = {}; for (const v of list()) for (const g of v.groups) (S2[g.kind] = S2[g.kind] || []).push(DIAG.groupPct(g)); return S2; };
+    const draw = () => {
+      const S2 = stats(), kinds = PART_ORDER.filter(k => S2[k]);
+      const ds = list().map(v => v.damage).filter(Boolean);
+      if (!dmgTouched) dmg = ds.length ? { min: Math.round(Math.min(...ds.map(d => d.min)) * 100), max: Math.round(Math.max(...ds.map(d => d.max)) * 100) } : { min: 0, max: 0 };
+      return kinds.map(k => { const arr = S2[k], lo = Math.min(...arr), hi = Math.max(...arr), cur = touched[k] ? val[k] : Math.round(arr.reduce((a, b) => a + b, 0) / arr.length);
+        return `<div class="prow"><b>${esc(PART_ES[k])}</b><input type="range" min="0" max="100" step="5" value="${cur}" data-pk="${k}"><span class="pval ${touched[k] ? 'okc' : ''}">${cur}%</span><span class="muted small">${touched[k] ? `antes: ${lo === hi ? lo + '%' : lo + '–' + hi + '%'}` : lo === hi ? '' : `ahora varía: ${lo}–${hi}%`}</span></div>`; }).join('')
+        + `<div class="prow"><b>🩹 Daño al salir</b><span class="small">entre <input type="number" min="0" max="100" step="5" value="${dmg.min}" data-dm="min" style="width:58px">% y <input type="number" min="0" max="100" step="5" value="${dmg.max}" data-dm="max" style="width:58px">%</span><span class="muted small">${ds.length ? '' : 'ahora: sin daño fijo'}</span></div>`;
+    };
+    const b = await modal('🔧 Con qué sale cada vehículo', `
+      <p class="small">Mueve cada barra para decir <b>qué tan seguido</b> sale el vehículo con esa pieza puesta. 100% = siempre, 0% = nunca (hay que encontrarla). Solo se cambia lo que toques.</p>
+      <label class="small">Vehículo <select id="vpSel"><option value="ALL">🚗 Todos los vehículos (${V.length})</option>${V.map(v => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join('')}</select></label>
+      <div id="vpRows" style="margin-top:10px"></div>
+      <p class="muted small">Ejemplo: Batería 30% → de cada 10 carros que salen, unos 3 traen batería. Daño 0% = como nuevo, 100% = arruinado (no pases de 70% o salen arruinados). Se ve en los vehículos que salgan después de reiniciar.</p><div id="mErr" class="merr"></div>`, {
+      wide: true, okText: 'Revisar cambios',
+      onOpen: body => {
+        const re = () => { $('#vpRows', body).innerHTML = draw(); };
+        body.oninput = e => { const k = e.target.dataset.pk; if (k) { touched[k] = true; val[k] = +e.target.value; const r = e.target.closest('.prow'); r.querySelector('.pval').textContent = val[k] + '%'; r.querySelector('.pval').classList.add('okc'); } };
+        body.onchange = e => { if (e.target.id === 'vpSel') { target = e.target.value; re(); } else if (e.target.dataset.dm) { dmgTouched = true; dmg[e.target.dataset.dm] = Math.max(0, Math.min(100, +e.target.value || 0)); } else if (e.target.dataset.pk) re(); };
+        re();
+      },
+      validate: () => !Object.keys(touched).length && !dmgTouched ? 'Mueve al menos una barra o cambia el daño.' : dmgTouched && dmg.min > dmg.max ? 'El daño mínimo no puede ser más que el máximo.' : null
+    });
+    if (!b) return;
+    const pct = {}; for (const k of Object.keys(touched)) pct[k] = val[k];
+    const T = Object.assign({}, M.files), byRel = {};
+    for (const v of list()) {
+      const nb = DIAG.setVehicleParts(v.block, pct, dmgTouched ? { min: dmg.min / 100, max: dmg.max / 100 } : null);
+      if (nb === v.block) continue;
+      T[v.rel] = T[v.rel].replace(v.block, nb);
+      const what = Object.keys(pct).filter(k => v.groups.some(g => g.kind === k)).map(k => { const old = [...new Set(v.groups.filter(g => g.kind === k).map(DIAG.groupPct))].join('/'); return `${PART_ES[k].replace(/^\S+\s/, '')} ${old}% → ${pct[k]}%`; });
+      if (dmgTouched) what.push(`daño ${v.damage ? Math.round(v.damage.min * 100) + '–' + Math.round(v.damage.max * 100) : '—'}% → ${dmg.min}–${dmg.max}%`);
+      (byRel[v.rel] = byRel[v.rel] || []).push(`${v.name}: ${what.join(', ')}`);
+    }
+    const changes = Object.entries(byRel).map(([rel, l]) => ({ rel, head: `── ${l.length} vehículo(s)`, add: l.join('\n') + '\n' }));
+    if (!changes.length) return info('Sin cambios', '<p>Ya estaba así: no hay nada que cambiar.</p>');
+    ANN = [{ t: 'cam', text: `${target === 'ALL' ? 'Vehículos' : target}: ahora salen con ${Object.keys(pct).map(k => `${PART_ES[k].replace(/^\S+\s/, '').toLowerCase()} ${pct[k]}%`).join(', ')}${dmgTouched ? `${Object.keys(pct).length ? ' y ' : ''}daño entre ${dmg.min}% y ${dmg.max}%` : ''}.` }];
+    await reviewAndSave(M.mis, M.files, T, changes, '🔧 Revisa: piezas de los vehículos');
+  }
+
   // ---------- 2.6: panel de inicio, buscador e historial ----------
   const STATUS_KEY = 'dzts-status';
   const getStatus = () => { try { return JSON.parse(localStorage.getItem(STATUS_KEY)) || {}; } catch (_) { return {}; } };
@@ -3545,6 +3600,7 @@
   };
   // buscador de tareas
   const TASKS = [
+    ['🔧 Con qué sale cada vehículo', 'piezas bateria bujia llantas ruedas radiador puertas vehiculo carro sale con porcentaje daño', () => openVehicleParts()],
     ['🗺️ ¿Dónde sale este item?', 'donde sale spawnea aparece item arma mapa edificios pueblos', () => openWhere()],
     ['🧰 Mis mods: PBO y firma', 'pbo firmar firma bisign clave key empaquetar meter carpeta lz_pack mod', () => openModTools()],
     ['📣 Anuncio para Discord', 'anuncio discord actualizacion publicar jugadores avisar', () => openAnnounce()],
@@ -3605,6 +3661,7 @@
   $('#hPre').onclick = () => preRestartCheck();
   $('#hCount').onclick = () => openConteo();
   $('#hWhere').onclick = () => openWhere();
+  $('#hParts').onclick = () => openVehicleParts();
   $('#hModTools').onclick = () => openModTools();
   $('#hAnn').onclick = () => openAnnounce();
   $('#hUpdCheck').onclick = () => checkUpdate(true);

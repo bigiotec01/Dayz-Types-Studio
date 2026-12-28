@@ -1,4 +1,9 @@
-## DayZ Types Studio 2.8: más fácil, y en español o inglés
+## DayZ Types Studio 2.9: piezas de los vehículos
+
+- **🔧 Piezas de los vehículos** (Inicio → Cambiar): escoges un carro o todos, y con barritas dices qué tan seguido salen con 🔋 batería, ⚡ bujía, 💧 radiador, 🛞 llantas, 💡 focos, 🚪 puertas, capó y maletero, y con cuánto daño. Solo cambia lo que toques, con respaldo y Deshacer.
+- **🔧 Vehicle parts** (Home → Change): pick one car or all of them and use sliders to set how often they spawn with each part and how much damage.
+
+### 2.8
 
 - **🏠 Inicio limpio**: arriba "¿Qué quieres hacer hoy?" con el buscador grande y el estado del servidor en botoncitos; las tareas van en 4 pestañas (➕ Agregar · 🎛️ Cambiar · 🔎 Revisar · 🧰 Herramientas) y se ve solo un grupo a la vez. "Lo último que hiciste" va plegado. Pestañas de arriba sin números, y Trabajo/Mapa/Proyecto solo se ven fuera del Inicio.
 - **🌐 Español / English**: arriba a la derecha eliges el idioma y toda la app cambia (pantallas, ventanas, mensajes, diagnósticos y los cuadros de Windows). La primera vez usa el idioma de tu Windows.
