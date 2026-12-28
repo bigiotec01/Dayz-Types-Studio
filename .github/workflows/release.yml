@@ -61,4 +61,5 @@ jobs:
           files: |
             dist-local/DayZTypesStudio-Setup-*.exe
             dist-local/SHA256SUMS.txt
+          name: DayZ Types Studio ${{ github.ref_name }}
           body_path: RELEASE_NOTES.md
