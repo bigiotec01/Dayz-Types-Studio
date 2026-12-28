@@ -547,3 +547,79 @@ ipcMain.handle('srv-mapgrouppos', wrap(async () => {
   if (r.found) try { fs.writeFileSync(mgpCache, JSON.stringify({ mission: cfg.missionPath, date: Date.now(), text: r.text })); } catch (_) { }
   return Object.assign({ ok: true }, r);
 }));
+
+// ---------- 2.10: 📣 publicar en Discord (webhooks) ----------
+// Los links de webhook se guardan cifrados con la cuenta de Windows (safeStorage) y nunca vuelven a la ventana.
+const DC_RE = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/\d{5,25}\/[\w-]{20,120}$/;
+const DC_TEST = process.env.DZTS_TEST_DISCORD || ''; // solo para pruebas automáticas (http://127.0.0.1:puerto)
+const dcOk = u => DC_RE.test(u) || (DC_TEST && u.startsWith(DC_TEST + '/api/webhooks/'));
+const dcPath = () => path.join(app.getPath('userData'), 'discord.json');
+function dcLoad() { try { const j = JSON.parse(fs.readFileSync(dcPath(), 'utf8')); return Array.isArray(j.hooks) ? j : { hooks: [] }; } catch (_) { return { hooks: [] }; } }
+function dcSave(j) { fs.mkdirSync(path.dirname(dcPath()), { recursive: true }); fs.writeFileSync(dcPath(), JSON.stringify(j, null, 1)); }
+function dcUrl(h) {
+  if (h.enc && safeStorage.isEncryptionAvailable()) return safeStorage.decryptString(Buffer.from(h.enc, 'base64'));
+  if (h.plain) return Buffer.from(h.plain, 'base64').toString('utf8');
+  throw new Error('No pude leer ese webhook. Bórralo y agrégalo otra vez.');
+}
+const dcPub = j => j.hooks.map(h => ({ id: h.id, name: h.name, channel: h.channel || '', hookName: h.hookName || '', tail: h.tail || '' }));
+function dcErr(status, body) {
+  let msg = ''; try { const j = JSON.parse(body); msg = j.message || ''; if (j.errors) msg += ' ' + JSON.stringify(j.errors).slice(0, 300); } catch (_) { msg = String(body || '').slice(0, 200); }
+  if (status === 401 || status === 404) return 'Discord dice que ese webhook ya no existe (lo borraron o lo cambiaron). Crea uno nuevo en el canal y agrégalo otra vez.';
+  if (status === 429) return 'Discord pide esperar un momento (mandaste muchos mensajes seguidos). Prueba en unos segundos.';
+  if (status === 413) return 'La imagen es muy grande para Discord (máximo 10 MB sin Nitro en el servidor).';
+  if (/username/i.test(msg)) return 'Discord no acepta ese nombre de quien publica (no puede tener la palabra "discord" ni "clyde"). Cámbialo o déjalo vacío.';
+  return `Discord no lo aceptó (${status}). ${msg}`.trim();
+}
+ipcMain.handle('dc-hooks', () => ({ ok: true, hooks: dcPub(dcLoad()) }));
+ipcMain.handle('dc-hook-add', async (e, name, url) => {
+  try {
+    url = String(url || '').trim().replace(/\?.*$/, '');
+    if (!dcOk(url)) return { ok: false, error: 'Ese no parece un link de webhook de Discord. Tiene que empezar con https://discord.com/api/webhooks/…' };
+    const r = await require('electron').net.fetch(url, { headers: { 'User-Agent': 'DayZTypesStudio' } });
+    const txt = await r.text();
+    if (!r.ok) return { ok: false, error: dcErr(r.status, txt) };
+    let info = {}; try { info = JSON.parse(txt); } catch (_) { }
+    const j = dcLoad();
+    const h = { id: crypto.randomBytes(6).toString('hex'), name: String(name || '').trim().slice(0, 60) || info.name || 'Canal', hookName: String(info.name || '').slice(0, 80), channel: String(info.channel_id || ''), tail: url.slice(-4) };
+    if (safeStorage.isEncryptionAvailable()) h.enc = safeStorage.encryptString(url).toString('base64'); else h.plain = Buffer.from(url).toString('base64');
+    j.hooks = j.hooks.filter(x => { try { return dcUrl(x) !== url; } catch (_) { return true; } });
+    j.hooks.push(h); dcSave(j);
+    return { ok: true, id: h.id, hooks: dcPub(j) };
+  } catch (err) { return { ok: false, error: 'No pude hablar con Discord: ' + err.message }; }
+});
+ipcMain.handle('dc-hook-rename', (e, id, name) => { const j = dcLoad(); const h = j.hooks.find(x => x.id === id); if (h && String(name || '').trim()) { h.name = String(name).trim().slice(0, 60); dcSave(j); } return { ok: true, hooks: dcPub(j) }; });
+ipcMain.handle('dc-hook-del', (e, id) => { const j = dcLoad(); j.hooks = j.hooks.filter(x => x.id !== id); dcSave(j); return { ok: true, hooks: dcPub(j) }; });
+ipcMain.handle('dc-pick-image', async () => {
+  const r = await dialog.showOpenDialog(mainWin, { title: T('Elige una imagen para el anuncio'), properties: ['openFile'], filters: [{ name: 'Imágenes', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false };
+  const p = r.filePaths[0], st = fs.statSync(p);
+  if (st.size > 10 * 1024 * 1024) return { ok: false, error: 'Esa imagen pesa más de 10 MB y Discord no la acepta. Usa una más pequeña.' };
+  allowedImg.add(p);
+  const ext = path.extname(p).toLowerCase(), mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }[ext] || 'application/octet-stream';
+  return { ok: true, path: p, name: path.basename(p), size: st.size, preview: st.size < 4 * 1024 * 1024 ? `data:${mime};base64,${fs.readFileSync(p).toString('base64')}` : '' };
+});
+const allowedImg = new Set(DC_TEST && process.env.DZTS_TEST_IMG ? [process.env.DZTS_TEST_IMG] : []);
+ipcMain.handle('dc-send', async (e, id, payload, imgPath) => {
+  try {
+    const h = dcLoad().hooks.find(x => x.id === id);
+    if (!h) return { ok: false, error: 'Elige a qué canal mandarlo.' };
+    const url = dcUrl(h);
+    if (!dcOk(url)) return { ok: false, error: 'Ese webhook guardado no es válido. Bórralo y agrégalo otra vez.' };
+    const p = Object.assign({}, payload);
+    let opts;
+    if (imgPath) {
+      if (!allowedImg.has(imgPath) || !fs.existsSync(imgPath)) return { ok: false, error: 'No encuentro la imagen. Elígela otra vez.' };
+      const name = path.basename(imgPath).replace(/[^\w.-]/g, '_');
+      const bd = '----dzts' + crypto.randomBytes(12).toString('hex');
+      const body = Buffer.concat([
+        Buffer.from(`--${bd}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(p)}\r\n--${bd}\r\nContent-Disposition: form-data; name="files[0]"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+        fs.readFileSync(imgPath), Buffer.from(`\r\n--${bd}--\r\n`)]);
+      opts = { method: 'POST', body, headers: { 'Content-Type': 'multipart/form-data; boundary=' + bd, 'User-Agent': 'DayZTypesStudio' } };
+    } else opts = { method: 'POST', body: JSON.stringify(p), headers: { 'Content-Type': 'application/json', 'User-Agent': 'DayZTypesStudio' } };
+    const r = await require('electron').net.fetch(url + '?wait=true', opts);
+    const txt = await r.text();
+    if (!r.ok) return { ok: false, error: dcErr(r.status, txt) };
+    let m = {}; try { m = JSON.parse(txt); } catch (_) { }
+    return { ok: true, messageId: m.id || '', channel: m.channel_id || h.channel, guild: m.guild_id || '' };
+  } catch (err) { return { ok: false, error: 'No pude mandarlo a Discord: ' + err.message }; }
+});

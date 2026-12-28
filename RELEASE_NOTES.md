@@ -1,4 +1,11 @@
-## DayZ Types Studio 2.9.1: arreglo de la actualización automática
+## DayZ Types Studio 2.10.0: publicar en Discord
+
+- **📣 Publicar en Discord** (Inicio → Herramientas): pegas el link del webhook del canal que quieras (se guarda cifrado en tu PC, puedes tener varios canales) y mandas el anuncio desde la app, como **💬 texto normal** o como **🃏 tarjeta** (título, color, campos, imagen grande o pequeña, texto de abajo, fecha). Con vista previa igual a Discord, @everyone / @here / nadie, nombre y foto de quien publica, e imagen desde un link o desde tu PC.
+- **Plantillas**: 🚀 Actualización (con tu formato: 🆕 Novedades, 🔧 Cambios, 🛠️ Correcciones y ⚠️ Aviso), 🔄 Reinicio, 🛠️ Mantenimiento, 🎉 Evento, 🧹 Wipe, y puedes guardar las tuyas.
+- **Al terminar de subir** algo al servidor, la app te pregunta "¿Quieres hacer tu anuncio?" y lo arma con lo que acabas de cambiar, listo para mandar. Si no lo quieres, marca "No me preguntes más".
+- **📣 Post to Discord**: save webhooks for your channels and send announcements as plain text or as a card, with a Discord-style preview, templates, images and mentions. After each upload the app offers to make the announcement.
+
+### 2.9.1
 
 - Arreglo: la actualización automática daba error al abrir el instalador ("spawn … EACCES"). Ahora lo abre pidiendo el permiso de Windows como debe ser.
 - Arreglo: si el instalador de la versión nueva todavía se está armando en GitHub, ya no dice "estás al día": te dice que pruebes en unos minutos.

@@ -40,5 +40,11 @@ contextBridge.exposeInMainWorld('dzapi', {
   snapPlan: (id, target) => ipcRenderer.invoke('snap-plan', id, target),
   snapRestore: (id, rels, removes) => ipcRenderer.invoke('snap-restore', id, rels, removes),
   onProgress: (cb) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (e, p) => cb(p)); },
+  dcHooks: () => ipcRenderer.invoke('dc-hooks'),
+  dcHookAdd: (name, url) => ipcRenderer.invoke('dc-hook-add', name, url),
+  dcHookRename: (id, name) => ipcRenderer.invoke('dc-hook-rename', id, name),
+  dcHookDel: id => ipcRenderer.invoke('dc-hook-del', id),
+  dcPickImage: () => ipcRenderer.invoke('dc-pick-image'),
+  dcSend: (id, payload, img) => ipcRenderer.invoke('dc-send', id, payload, img),
   hasWebview: true
 });

@@ -915,7 +915,9 @@
       $('#mBody').innerHTML = html;
       $('#mOk').textContent = opts.okText || 'Aceptar';
       $('#mCancel').hidden = !!opts.noCancel;
+      $('#mCancel').textContent = opts.cancelText || 'Cancelar';
       $('.mbox', m).classList.toggle('wide', !!opts.wide);
+      $('.mbox', m).classList.remove('dcwide');
       m.hidden = false;
       const body = $('#mBody');
       if (opts.onOpen) opts.onOpen(body);
@@ -1596,7 +1598,7 @@
     if (!r.ok && r.conflicts) { await info('⚠️ Alguien cambió el servidor', `<p>Estos archivos cambiaron en el servidor después de que los bajé, así que no subí nada para no borrar esos cambios:</p><ul>${r.conflicts.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><p>Vuelve a exportar: la app los baja de nuevo con los cambios.</p>`); return false; }
     if (!r.ok) { await info('Error al subir', `<p>${esc(r.error)}</p>`); return false; }
     addHistory({ title: label || 'Cambios subidos', files: [...rels, ...removes].map(f => f.split('/').pop()), undo: r.undo || null, ann: ANN || annFromLabel(label) }); ANN = null;
-    await info('✔ Subido al servidor', `<p>Subí ${r.uploaded.length} archivo(s)${r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p><p><b>Reinicia el servidor</b> desde el panel de tu hosting para que cargue los cambios.</p>${r.undo ? '<p class="muted small">🕰️ Guardé cómo estaban esos archivos antes de subir. Si algo sale mal: <b>Inicio → Fotos de mi misión</b> → «Antes de subir…» → Volver.</p>' : ''}`);
+    await doneAndAnnounce('✔ Subido al servidor', `<p>Subí ${r.uploaded.length} archivo(s)${r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p><p><b>Reinicia el servidor</b> desde el panel de tu hosting para que cargue los cambios.</p>${r.undo ? '<p class="muted small">🕰️ Guardé cómo estaban esos archivos antes de subir. Si algo sale mal: <b>Inicio → Fotos de mi misión</b> → «Antes de subir…» → Volver.</p>' : ''}`);
     return true;
   }
 
@@ -2863,9 +2865,9 @@
     const ok = await modal('🎒 Revisa: loadout de Expansion', ch.map(c => `<details class="chg" open><summary>📄 <b>ExpansionMod/Loadouts/${esc(c.f)}</b> <span class="tag-mod">se modifica</span></summary><pre class="diff">${c.d.del ? `<span class="del">${esc(c.d.del)}</span>` : ''}${c.d.add ? `<span class="add">${esc(c.d.add)}</span>` : ''}</pre></details>`).join('') + '<p class="muted small">Antes de cambiarlo dejo una copia <code>.bak</code> al lado en el servidor.</p>', { wide: true, okText: '☁️ Guardar y subir' });
     if (!ok) return;
     const done = [];
-    for (const c of ch) { const r = await withBusy(`Subiendo ${c.f}…`, () => window.dzapi.srvPutProfile('ExpansionMod/Loadouts/' + c.f, c.txt)); if (!r || !r.ok) return info('No se pudo subir', `<p>${esc((r && r.error) || 'Error')}</p>${done.length ? `<p>Sí se subió: ${done.map(esc).join(', ')}</p>` : ''}`); done.push(c.f); addHistory({ title: 'Loadout de Expansion', files: [c.f], undoProfile: { rel: 'ExpansionMod/Loadouts/' + c.f, content: orig[c.f] } }); }
+    for (const c of ch) { const r = await withBusy(`Subiendo ${c.f}…`, () => window.dzapi.srvPutProfile('ExpansionMod/Loadouts/' + c.f, c.txt)); if (!r || !r.ok) return info('No se pudo subir', `<p>${esc((r && r.error) || 'Error')}</p>${done.length ? `<p>Sí se subió: ${done.map(esc).join(', ')}</p>` : ''}`); done.push(c.f); addHistory({ title: 'Loadout de Expansion', ann: [{ t: 'cam', text: 'Equipo inicial: cambió la ropa con la que aparecen los jugadores nuevos.' }], files: [c.f], undoProfile: { rel: 'ExpansionMod/Loadouts/' + c.f, content: orig[c.f] } }); }
     renderPanel();
-    await info('✔ Subido', `<p>Subí ${done.map(f => `<code>${esc(f)}</code>`).join(', ')} con copia .bak al lado. Los personajes nuevos lo tendrán después de reiniciar.</p>`);
+    await doneAndAnnounce('✔ Subido', `<p>Subí ${done.map(f => `<code>${esc(f)}</code>`).join(', ')} con copia .bak al lado. Los personajes nuevos lo tendrán después de reiniciar.</p>`);
   }
   // ropa de inicio que pone Expansion (profiles/ExpansionMod/Settings/SpawnSettings.json)
   async function expansionGear() {
@@ -3378,35 +3380,283 @@
   // ---------- 2.7: 📢 anuncio para Discord (formato Latinos Z) ----------
   const annFromLabel = l => { const t = String(l || '').replace(/^[^\wÁÉÍÓÚÑáéíóúñ]+/, '').replace(/^Revisa:?\s*/i, '').trim(); return t && !/^(los arreglos|Exportar)/i.test(t) ? [{ t: 'cam', text: t[0].toUpperCase() + t.slice(1) + '.' }] : []; };
   const ANN_ICON = { nov: '🔵', cam: '🟡', cor: '🟢', avi: '🔴' };
-  async function openAnnounce() {
+  // ---------- 2.10: 📣 publicar en Discord ----------
+  // Después de subir algo: "¿Quieres hacer tu anuncio?" → abre el publicador con lo que acabas de subir.
+  const DC_ASK = 'dzts-ann-ask', DC_LAST = 'dzts-dc-last', DC_TPL = 'dzts-dc-tpl';
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { } };
+  async function doneAndAnnounce(title, html) {
+    const ask = lsGet(DC_ASK, true) !== false && !!(window.dzapi && window.dzapi.dcSend);
+    if (!ask) return info(title, html);
+    let noAsk = false;
+    const go = await modal(title, html + `<div class="annask"><b>📣 ¿Quieres hacer tu anuncio para Discord?</b><span class="muted small">Lo armo con lo que acabas de subir y lo mandas desde aquí.</span><label class="mcheck small"><input type="checkbox" id="annNoAsk"> No me preguntes más (se puede volver a prender en el anuncio)</label></div>`,
+      { okText: '📣 Hacer el anuncio', cancelText: 'Ahora no', onOpen: b => { $('#annNoAsk', b).onchange = e => { noAsk = e.target.checked; }; } });
+    if (noAsk) lsSet(DC_ASK, false);
+    if (go) await openAnnounce({ fresh: true });
+  }
+  const DC_COLORS = [['#3BA55D', 'Verde'], ['#5865F2', 'Azul'], ['#FEE75C', 'Amarillo'], ['#ED4245', 'Rojo'], ['#EB459E', 'Rosa'], ['#F0832A', 'Naranja'], ['#FFFFFF', 'Blanco'], ['#2B2D31', 'Negro']];
+  // Discord markdown → HTML sencillo para la vista previa
+  function dcMd(t) {
+    let h = esc(t || '');
+    h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/__([^_\n]+)__/g, '<u>$1</u>').replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, '$1<i>$2</i>')
+      .replace(/@(everyone|here)/g, '<span class="dcment">@$1</span>');
+    return h.split('\n').map(l => /^### /.test(l) ? `<div class="dch3">${l.slice(4)}</div>` : /^## /.test(l) ? `<div class="dch2">${l.slice(3)}</div>` : /^# /.test(l) ? `<div class="dch1">${l.slice(2)}</div>` : /^&gt; /.test(l) ? `<div class="dcq">${l.slice(5)}</div>` : l).join('<br>').replace(/(<\/div>)<br>/g, '$1');
+  }
+  async function openAnnounce(opt = {}) {
+    if (!(window.dzapi && window.dzapi.dcSend)) return info('📣 Discord', '<p>Esto funciona en la app de escritorio.</p>');
     const st = getStatus(), since = st.lastAnn || 0;
     const L = [];
-    for (const h of (st.history || []).filter(h => h.date > since).reverse()) for (const a of (h.ann || [])) L.push({ t: a.t, text: a.text, on: true, when: h.date });
+    for (const h of (st.history || []).filter(h => h.date > since).reverse()) for (const a of (h.ann || [])) L.push({ t: a.t, text: a.text, on: true });
     const d = new Date(), fecha = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-    const build = () => {
-      const sec = (t, head) => { head = tt(head); const it = L.filter(x => x.on && x.t === t && x.text.trim()); return it.length ? `${head}\n\n${it.map(x => `${ANN_ICON[t]} ${x.text.trim()}`).join('\n\n')}\n\n` : ''; };
-      const body = sec('nov', '🆕 NOVEDADES') + sec('cam', '🔧 CAMBIOS') + sec('cor', '🛠️ CORRECCIONES') + sec('avi', '⚠️ AVISO IMPORTANTE');
-      return `@everyone\n\n🚀 ${tt('ACTUALIZACIÓN')} — ${fecha}\n\n${body}`.trim();
+    const SECS = [['nov', '🆕 NOVEDADES'], ['cam', '🔧 CAMBIOS'], ['cor', '🛠️ CORRECCIONES'], ['avi', '⚠️ AVISO IMPORTANTE']];
+    const lines = t => L.filter(x => x.on && x.t === t && x.text.trim()).map(x => `${ANN_ICON[t]} ${x.text.trim()}`);
+    const updText = () => SECS.map(([t, head]) => { const it = lines(t); return it.length ? `${tt(head)}\n\n${it.join('\n\n')}` : ''; }).filter(Boolean).join('\n\n');
+    const updCard = () => SECS.map(([t, head]) => { const it = lines(t); return it.length ? `**${tt(head)}**\n${it.join('\n')}` : ''; }).filter(Boolean).join('\n\n');
+    const TPL0 = [
+      { id: 'upd', name: '🚀 Actualización (lo que cambiaste)', mode: 'text', mention: 'everyone' },
+      { id: 'restart', name: '🔄 Reinicio', mode: 'card', mention: 'here', title: '🔄 Reinicio del servidor', desc: 'El servidor se reinicia en **10 minutos**.\nGuarden sus cosas y busquen un lugar seguro. 🙏', color: '#FEE75C' },
+      { id: 'maint', name: '🛠️ Mantenimiento', mode: 'card', mention: 'everyone', title: '🛠️ Mantenimiento', desc: 'El servidor va a estar apagado un rato para hacer mejoras.\nLes avisamos cuando vuelva. ⏳', color: '#F0832A' },
+      { id: 'event', name: '🎉 Evento', mode: 'card', mention: 'everyone', title: '🎉 EVENTO', desc: '**¿Dónde?** \n**¿Cuándo?** \n**Premio:** \n\n¡Los esperamos!', color: '#EB459E' },
+      { id: 'wipe', name: '🧹 Wipe', mode: 'card', mention: 'everyone', title: '🧹 WIPE', desc: 'El **' + fecha + '** se hace wipe del servidor.\nSe borran bases, vehículos y personajes.', color: '#ED4245' },
+      { id: 'free', name: '✏️ Mensaje libre', mode: 'text', mention: 'none' }
+    ];
+    const userTpl = () => lsGet(DC_TPL, []);
+    const last = lsGet(DC_LAST, {});
+    const A = Object.assign({ hook: '', mode: 'text', mention: 'everyone', text: '', above: '', title: '', url: '', color: '#3BA55D', fields: [], imgUrl: '', thumb: '', footer: 'LATAM LATINOS Z', ts: false, author: '', avatar: '', tpl: 'upd' }, last);
+    A.img = null; // la imagen de la PC no se recuerda entre veces
+    let hooks = [];
+    const applyTpl = id => {
+      const t = TPL0.concat(userTpl()).find(x => x.id === id); if (!t) return;
+      A.tpl = id;
+      if (id === 'upd') {
+        A.mode = A.mode || 'text'; A.mention = 'everyone';
+        A.title = `🚀 ${tt('ACTUALIZACIÓN')} — ${fecha}`; A.text = A.mode === 'card' ? updCard() : `🚀 ${tt('ACTUALIZACIÓN')} — ${fecha}\n\n${updText()}`;
+        A.color = L.some(x => x.on && x.t === 'avi') ? '#ED4245' : '#3BA55D'; A.fields = [];
+        return;
+      }
+      for (const k of ['mode', 'mention', 'title', 'url', 'color', 'thumb', 'footer', 'ts', 'above', 'author', 'avatar', 'imgUrl']) if (t[k] != null) A[k] = t[k];
+      A.text = t.text != null ? t.text : (t.desc || ''); A.fields = JSON.parse(JSON.stringify(t.fields || []));
     };
-    const rowH = (x, i) => `<div class="annrow ${x.on ? '' : 'off'}"><input type="checkbox" data-aon="${i}" ${x.on ? 'checked' : ''} title="Incluir"><select data-at="${i}">${Object.entries({ nov: '🔵 Novedad', cam: '🟡 Cambio', cor: '🟢 Corrección', avi: '🔴 Aviso' }).map(([k, v]) => `<option value="${k}" ${x.t === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input data-atx="${i}" value="${esc(x.text)}" placeholder="Nombre: qué cambió"></div>`;
-    await modal('📢 Anuncio para Discord', `
-      <p class="small">${L.length ? `Armé el anuncio con lo que subiste${since ? ' desde el último anuncio' : ''}. Revisa cada línea (empieza con el nombre, dos puntos y qué cambió), quita lo que no quieras y copia.` : 'No hay cambios nuevos desde el último anuncio. Escribe las líneas tú.'}</p>
-      <div id="annRows"></div><button id="annAdd">➕ Agregar línea</button>
-      <textarea id="annOut" readonly style="width:100%;height:220px;margin-top:8px;font-family:ui-monospace,monospace;font-size:12px"></textarea>
-      <div class="row" style="gap:8px;margin-top:6px"><button id="annCopy">📋 Copiar</button><button id="annDone" title="Los próximos anuncios empiezan desde aquí">✔ Ya lo publiqué</button><span id="annMsg" class="muted small"></span></div>
-      <p class="muted small">No inventa nada: solo lo que subiste con la app. Agrega cómo se consigue algo (evento, donación) si aplica.</p>`, {
+    if (opt.fresh || !last.text) applyTpl(L.length ? 'upd' : (last.tpl && last.tpl !== 'upd' ? last.tpl : 'free'));
+    const rowH = (x, i) => `<div class="annrow ${x.on ? '' : 'off'}"><input type="checkbox" data-aon="${i}" ${x.on ? 'checked' : ''} title="Incluir"><select data-at="${i}">${Object.entries({ nov: '🔵 Novedad', cam: '🟡 Cambio', cor: '🟢 Corrección', avi: '🔴 Aviso' }).map(([k, v]) => `<option value="${k}" ${x.t === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input data-atx="${i}" value="${esc(x.text)}" placeholder="Nombre: qué cambió"><button data-adel="${i}" title="Quitar">×</button></div>`;
+    const fieldH = (f, i) => `<div class="dcfield"><input data-fn="${i}" value="${esc(f.n)}" placeholder="Título del campo"><textarea data-fv="${i}" rows="2" placeholder="${esc(tt('Lo que dice'))}">${esc(f.v)}</textarea><label class="mcheck small"><input type="checkbox" data-fi="${i}" ${f.inline ? 'checked' : ''}> Al lado</label><button data-fdel="${i}" title="Quitar">×</button></div>`;
+    const html = `
+      <div class="dcgrid"><div class="dcform">
+        <div class="dcsec"><label class="mlabel">📢 Canal de Discord</label>
+          <div class="row" style="gap:6px"><select id="dcHook" style="flex:1"></select><button id="dcAddB" title="Agregar un canal nuevo">➕ Canal</button><button id="dcRenB" title="Cambiar el nombre">✏️</button><button id="dcDelB" title="Borrar este canal de la app">🗑️</button></div>
+          <div id="dcAddBox" class="dcbox" hidden>
+            <p class="small">En Discord: entra al canal → ⚙️ <b>Editar canal</b> → <b>Integraciones</b> → <b>Webhooks</b> → <b>Nuevo webhook</b> → <b>Copiar URL</b>. Pégalo aquí. Se guarda cifrado en esta PC.</p>
+            <label class="mlabel">Nombre para reconocerlo<input id="dcAddName" placeholder="Ej: #anuncios"></label>
+            <label class="mlabel">Link del webhook<input id="dcAddUrl" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" data-noi18n></label>
+            <div class="row" style="gap:6px"><button id="dcAddOk" class="primary">💾 Guardar canal</button><button id="dcAddNo">Cancelar</button></div>
+          </div>
+          <div id="dcRenBox" class="dcbox" hidden><label class="mlabel">Nuevo nombre<input id="dcRenName"></label><div class="row" style="gap:6px"><button id="dcRenOk" class="primary">Guardar</button><button id="dcRenNo">Cancelar</button></div></div>
+        </div>
+        <div class="dcsec"><label class="mlabel">🧩 Plantilla</label>
+          <div class="row" style="gap:6px"><select id="dcTpl" style="flex:1"></select><button id="dcTplSave" title="Guardar lo que tienes como plantilla">💾</button><button id="dcTplDel" title="Borrar esta plantilla">🗑️</button></div>
+          <div id="dcTplBox" class="dcbox" hidden><label class="mlabel">Nombre de la plantilla<input id="dcTplName" placeholder="Ej: Evento del castillo"></label><div class="row" style="gap:6px"><button id="dcTplOk" class="primary">Guardar</button><button id="dcTplNo">Cancelar</button></div></div>
+        </div>
+        <div class="dcsec row" style="gap:14px;flex-wrap:wrap">
+          <div><label class="mlabel">Cómo sale</label><div class="seg"><button data-mode="text">💬 Texto normal</button><button data-mode="card">🃏 Tarjeta</button></div></div>
+          <div><label class="mlabel">Avisar a</label><div class="seg"><button data-men="none">Nadie</button><button data-men="everyone">@everyone</button><button data-men="here">@here</button></div></div>
+        </div>
+        <details class="dcsec" id="dcChg" ${L.length ? 'open' : ''}><summary>📋 Lo que cambiaste <span class="muted small">(${L.length})</span></summary>
+          <p class="muted small">Cada línea: el nombre, dos puntos y qué cambió. Agrega cómo se consigue (donación, evento) si aplica. El 🔴 aviso va al final.</p>
+          <div id="annRows"></div><div class="row" style="gap:6px"><button id="annAdd">➕ Agregar línea</button><button id="annPut" class="primary">⬇️ Poner en el mensaje</button></div>
+        </details>
+        <div class="dcsec" data-card><label class="mlabel">Título<input id="dcTitle" maxlength="256"></label></div>
+        <div class="dcsec"><label class="mlabel"><span id="dcTextLbl">Mensaje</span> <span id="dcCount" class="muted small"></span></label>
+          <textarea id="dcText" rows="9" style="width:100%;font-family:inherit"></textarea>
+          <div class="muted small">**negrita** · *cursiva* · __subrayado__ · ~~tachado~~ · # Título grande · &gt; cita</div></div>
+        <div data-card>
+          <div class="dcsec"><label class="mlabel">🎨 Color de la tarjeta</label><div class="row" style="gap:5px;flex-wrap:wrap;align-items:center">${DC_COLORS.map(([c, n]) => `<button class="dcsw" data-col="${c}" title="${n}" style="background:${c}"></button>`).join('')}<input type="color" id="dcColor"></div></div>
+          <div class="dcsec"><label class="mlabel">📑 Campos <span class="muted small">(cuadritos dentro de la tarjeta, opcional)</span></label><div id="dcFields"></div><button id="dcFAdd">➕ Agregar campo</button></div>
+        </div>
+        <div class="dcsec"><label class="mlabel">🖼️ Imagen grande <span class="muted small">(opcional)</span></label>
+          <div class="row" style="gap:6px"><input id="dcImgUrl" placeholder="Link de una imagen (https://…)" style="flex:1" spellcheck="false"><button id="dcImgPc">📁 De mi PC</button></div>
+          <div id="dcImgFile" class="muted small"></div></div>
+        <details class="dcsec"><summary>⚙️ Más opciones</summary>
+          <div data-card>
+            <label class="mlabel">🔗 Link al tocar el título<input id="dcUrl" placeholder="https://…" spellcheck="false"></label>
+            <label class="mlabel">🖼️ Imagen pequeña a la derecha (link)<input id="dcThumb" placeholder="https://…" spellcheck="false"></label>
+            <label class="mlabel">Texto de abajo<input id="dcFooter" maxlength="2048"></label>
+            <label class="mcheck small"><input type="checkbox" id="dcTs"> Poner la fecha y hora abajo</label>
+            <label class="mlabel">Texto arriba de la tarjeta (fuera de ella)<input id="dcAbove"></label>
+          </div>
+          <label class="mlabel">Nombre de quien publica <span class="muted small">(vacío = el del webhook)</span><input id="dcAuthor" maxlength="80" placeholder="Ej: Latinos Z"></label>
+          <label class="mlabel">Foto de quien publica (link)<input id="dcAvatar" placeholder="https://…" spellcheck="false"></label>
+          <label class="mcheck small"><input type="checkbox" id="dcAsk"> Preguntarme por el anuncio cada vez que suba algo</label>
+        </details>
+      </div>
+      <div class="dcside"><div class="muted small" style="margin-bottom:4px">👀 Así se va a ver en Discord</div><div id="dcPrev" class="dcprev"></div></div></div>
+      <div class="row dcact"><button id="dcSend" class="primary">🚀 Publicar en Discord</button><button id="dcCopy">📋 Copiar texto</button><button id="dcDone" title="Los próximos anuncios empiezan desde aquí">✔ Ya lo publiqué</button><span id="dcMsg" class="small"></span></div>`;
+    await modal('📣 Publicar en Discord', html, {
       wide: true, okText: 'Cerrar', noCancel: true,
-      onOpen: body => {
-        const out = () => { $('#annOut', body).value = build(); };
-        const rows = () => { $('#annRows', body).innerHTML = L.map(rowH).join(''); out(); };
-        body.oninput = e => { const t = e.target; if (t.dataset.atx != null) { L[+t.dataset.atx].text = t.value; out(); } };
-        body.onchange = e => { const t = e.target; if (t.dataset.aon != null) { L[+t.dataset.aon].on = t.checked; t.closest('.annrow').classList.toggle('off', !t.checked); out(); } else if (t.dataset.at != null) { L[+t.dataset.at].t = t.value; out(); } };
-        body.onclick = async e => {
-          if (e.target.id === 'annAdd') { L.push({ t: 'nov', text: '', on: true }); rows(); const ins = $$('[data-atx]', body); ins[ins.length - 1].focus(); }
-          if (e.target.id === 'annCopy') { try { await navigator.clipboard.writeText(build()); $('#annMsg', body).textContent = '✔ Copiado. Pégalo en Discord.'; } catch (_) { $('#annOut', body).select(); document.execCommand('copy'); $('#annMsg', body).textContent = '✔ Copiado.'; } }
-          if (e.target.id === 'annDone') { const s2 = getStatus(); s2.lastAnn = Date.now(); try { localStorage.setItem(STATUS_KEY, JSON.stringify(s2)); } catch (_) { } $('#annMsg', body).textContent = '✔ Listo: el próximo anuncio empieza desde aquí.'; }
+      onOpen: async body => {
+        body.closest('.mbox').classList.add('dcwide');
+        const q = s => $(s, body), msg = (t, bad) => { q('#dcMsg').textContent = t; q('#dcMsg').className = 'small ' + (bad ? 'bad' : 'ok'); };
+        const mention = () => A.mention === 'everyone' ? '@everyone' : A.mention === 'here' ? '@here' : '';
+        const payload = () => {
+          const p = { allowed_mentions: { parse: A.mention === 'none' ? [] : ['everyone'] } };
+          if (A.author.trim()) p.username = A.author.trim().slice(0, 80);
+          if (/^https?:\/\//.test(A.avatar.trim())) p.avatar_url = A.avatar.trim();
+          const imgUrl = A.img ? 'attachment://' + A.img.name.replace(/[^\w.-]/g, '_') : (/^https?:\/\//.test(A.imgUrl.trim()) ? A.imgUrl.trim() : '');
+          if (A.mode === 'text') {
+            p.content = [mention(), A.text.trim()].filter(Boolean).join('\n\n');
+            if (imgUrl && !A.img) p.embeds = [{ image: { url: imgUrl } }];
+          } else {
+            const e = {};
+            if (A.title.trim()) e.title = A.title.trim().slice(0, 256);
+            if (/^https?:\/\//.test(A.url.trim()) && e.title) e.url = A.url.trim();
+            if (A.text.trim()) e.description = A.text.trim();
+            e.color = parseInt((A.color || '#3BA55D').slice(1), 16);
+            const fs = A.fields.filter(f => f.n.trim() || f.v.trim()).slice(0, 25).map(f => ({ name: (f.n.trim() || '\u200b').slice(0, 256), value: (f.v.trim() || '\u200b').slice(0, 1024), inline: !!f.inline }));
+            if (fs.length) e.fields = fs;
+            if (imgUrl) e.image = { url: imgUrl };
+            if (/^https?:\/\//.test(A.thumb.trim())) e.thumbnail = { url: A.thumb.trim() };
+            if (A.footer.trim()) e.footer = { text: A.footer.trim().slice(0, 2048) };
+            if (A.ts) e.timestamp = new Date().toISOString();
+            p.embeds = [e];
+            const top = [mention(), A.above.trim()].filter(Boolean).join(' ');
+            if (top) p.content = top;
+          }
+          return p;
         };
-        rows();
+        const problem = () => {
+          const p = payload(), e = (p.embeds || [])[0];
+          if (!A.hook) return hooks.length ? 'Elige a qué canal mandarlo.' : 'Primero agrega un canal con ➕ Canal.';
+          if ((p.content || '').length > 2000) return `El mensaje tiene ${(p.content || '').length} letras y Discord deja máximo 2000. Usa 🃏 Tarjeta (deja 4096) o acórtalo.`;
+          if (A.mode === 'card') {
+            if (!e.title && !e.description && !e.fields && !e.image) return 'La tarjeta está vacía: ponle un título o un texto.';
+            if ((e.description || '').length > 4096) return 'El texto de la tarjeta pasa de 4096 letras. Acórtalo.';
+            const tot = (e.title || '').length + (e.description || '').length + (e.footer ? e.footer.text.length : 0) + (e.fields || []).reduce((s, f) => s + f.name.length + f.value.length, 0);
+            if (tot > 6000) return 'La tarjeta pasa de 6000 letras en total. Acórtala.';
+          } else if (!(p.content || '').trim() && !A.img && !p.embeds) return 'Escribe el mensaje.';
+          return null;
+        };
+        const prev = () => {
+          const p = payload(), e = (p.embeds || [])[0], hk = hooks.find(h => h.id === A.hook);
+          const name = p.username || (hk && hk.hookName) || 'Webhook';
+          const imgSrc = A.img ? A.img.preview : (e && e.image ? e.image.url : '');
+          const img = imgSrc ? `<img class="dcimg" src="${esc(imgSrc)}" data-alt="🖼️ ${esc(A.img ? A.img.name : tt('No pude cargar esa imagen (revisa el link)'))}">` : '';
+          let card = '';
+          if (A.mode === 'card' && e) card = `<div class="dcemb" style="border-left-color:${esc(A.color || '#3BA55D')}">${e.thumbnail ? `<img class="dcth" src="${esc(e.thumbnail.url)}" data-alt="">` : ''}${e.title ? `<div class="dcet">${e.url ? `<a>${dcMd(e.title)}</a>` : dcMd(e.title)}</div>` : ''}${e.description ? `<div class="dced">${dcMd(e.description)}</div>` : ''}${e.fields ? `<div class="dcef">${e.fields.map(f => `<div class="${f.inline ? 'inl' : ''}"><b>${dcMd(f.name)}</b><div>${dcMd(f.value)}</div></div>`).join('')}</div>` : ''}${img}${e.footer || e.timestamp ? `<div class="dcfoot">${e.footer ? esc(e.footer.text) : ''}${e.footer && e.timestamp ? ' • ' : ''}${e.timestamp ? 'Hoy a las ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</div>` : ''}</div>`;
+          q('#dcPrev').innerHTML = `<div class="dchd">${/^https?:/.test(p.avatar_url || '') ? `<img class="dcav" src="${esc(p.avatar_url)}" data-alt="🧟">` : '<span class="dcav">🧟</span>'}<b>${esc(name)}</b><span class="dcbot">BOT</span><span class="muted small">hoy</span></div>${p.content ? `<div class="dcct">${dcMd(p.content)}</div>` : ''}${card}${A.mode === 'text' ? img : ''}`;
+          $$('img[data-alt]', q('#dcPrev')).forEach(im => { im.onerror = () => { if (!im.dataset.alt) return im.remove(); im.replaceWith(Object.assign(document.createElement(im.classList.contains('dcav') ? 'span' : 'div'), { className: im.classList.contains('dcav') ? 'dcav' : 'muted small', textContent: im.dataset.alt })); }; });
+          const cs = $('#dcChg .muted', body); if (cs) cs.textContent = `(${L.length})`;
+          const n = A.mode === 'text' ? (p.content || '').length : (e && e.description ? e.description.length : 0), max = A.mode === 'text' ? 2000 : 4096;
+          q('#dcCount').textContent = `${n}/${max}`; q('#dcCount').className = 'small ' + (n > max ? 'bad' : 'muted');
+          lsSet(DC_LAST, Object.assign({}, A, { img: null }));
+        };
+        const sync = () => {
+          $$('[data-mode]', body).forEach(b => b.classList.toggle('on', b.dataset.mode === A.mode));
+          $$('[data-men]', body).forEach(b => b.classList.toggle('on', b.dataset.men === A.mention));
+          $$('[data-card]', body).forEach(x => { x.hidden = A.mode !== 'card'; });
+          q('#dcTextLbl').textContent = tt(A.mode === 'card' ? 'Texto de la tarjeta' : 'Mensaje');
+          q('#dcTitle').value = A.title; q('#dcText').value = A.text; q('#dcUrl').value = A.url; q('#dcThumb').value = A.thumb; q('#dcFooter').value = A.footer; q('#dcTs').checked = !!A.ts;
+          q('#dcAbove').value = A.above; q('#dcAuthor').value = A.author; q('#dcAvatar').value = A.avatar; q('#dcImgUrl').value = A.imgUrl; q('#dcColor').value = /^#[0-9a-f]{6}$/i.test(A.color) ? A.color : '#3ba55d';
+          $$('.dcsw', body).forEach(b => b.classList.toggle('on', b.dataset.col.toLowerCase() === String(A.color).toLowerCase()));
+          q('#dcImgFile').innerHTML = A.img ? `📎 ${esc(A.img.name)} (${(A.img.size / 1048576).toFixed(1)} MB) <button class="linkbtn" id="dcImgX">quitar</button>` : '';
+          q('#dcImgUrl').disabled = !!A.img;
+          q('#dcFields').innerHTML = A.fields.map(fieldH).join('');
+          q('#annRows').innerHTML = L.map(rowH).join('');
+          q('#dcAsk').checked = lsGet(DC_ASK, true) !== false;
+          prev();
+        };
+        const fillHooks = () => {
+          if (!hooks.find(h => h.id === A.hook)) A.hook = hooks.length ? hooks[0].id : '';
+          q('#dcHook').innerHTML = hooks.length ? hooks.map(h => `<option value="${h.id}" ${h.id === A.hook ? 'selected' : ''}>${esc(h.name)}${h.hookName && h.hookName !== h.name ? ` (${esc(h.hookName)})` : ''}</option>`).join('') : `<option value="">${esc(tt('— Agrega un canal con ➕ Canal —'))}</option>`;
+          q('#dcRenB').disabled = q('#dcDelB').disabled = !hooks.length;
+          if (!hooks.length) q('#dcAddBox').hidden = false;
+        };
+        const fillTpl = () => {
+          const u = userTpl();
+          q('#dcTpl').innerHTML = `<option value="">${esc(tt('— Elige una para empezar —'))}</option>` + TPL0.map(t => `<option value="${t.id}" ${A.tpl === t.id ? 'selected' : ''}>${esc(tt(t.name))}</option>`).join('') + (u.length ? `<optgroup label="${esc(tt('Mis plantillas'))}">${u.map(t => `<option value="${t.id}" ${A.tpl === t.id ? 'selected' : ''}>⭐ ${esc(t.name)}</option>`).join('')}</optgroup>` : '');
+          q('#dcTplDel').disabled = !u.find(t => t.id === A.tpl);
+        };
+        const TXT = { dcTitle: 'title', dcText: 'text', dcUrl: 'url', dcThumb: 'thumb', dcFooter: 'footer', dcAbove: 'above', dcAuthor: 'author', dcAvatar: 'avatar', dcImgUrl: 'imgUrl' };
+        body.oninput = e => {
+          const t = e.target;
+          if (TXT[t.id]) { A[TXT[t.id]] = t.value; prev(); }
+          else if (t.id === 'dcColor') { A.color = t.value; $$('.dcsw', body).forEach(b => b.classList.toggle('on', b.dataset.col.toLowerCase() === t.value.toLowerCase())); prev(); }
+          else if (t.dataset.atx != null) L[+t.dataset.atx].text = t.value;
+          else if (t.dataset.fn != null) { A.fields[+t.dataset.fn].n = t.value; prev(); }
+          else if (t.dataset.fv != null) { A.fields[+t.dataset.fv].v = t.value; prev(); }
+        };
+        body.onchange = e => {
+          const t = e.target;
+          if (t.id === 'dcHook') { A.hook = t.value; prev(); }
+          else if (t.id === 'dcTpl') { if (t.value) { applyTpl(t.value); sync(); fillTpl(); } }
+          else if (t.id === 'dcTs') { A.ts = t.checked; prev(); }
+          else if (t.id === 'dcAsk') lsSet(DC_ASK, t.checked);
+          else if (t.dataset.aon != null) { L[+t.dataset.aon].on = t.checked; t.closest('.annrow').classList.toggle('off', !t.checked); }
+          else if (t.dataset.at != null) L[+t.dataset.at].t = t.value;
+          else if (t.dataset.fi != null) { A.fields[+t.dataset.fi].inline = t.checked; prev(); }
+        };
+        body.onclick = async e => {
+          const t = e.target.closest('button'); if (!t) return;
+          const id = t.id;
+          if (t.dataset.mode) { const was = A.mode; A.mode = t.dataset.mode; if (A.tpl === 'upd' && was !== A.mode) applyTpl('upd'); sync(); }
+          else if (t.dataset.men) { A.mention = t.dataset.men; sync(); }
+          else if (t.dataset.col) { A.color = t.dataset.col; sync(); }
+          else if (t.dataset.adel != null) { L.splice(+t.dataset.adel, 1); sync(); }
+          else if (t.dataset.fdel != null) { A.fields.splice(+t.dataset.fdel, 1); sync(); }
+          else if (id === 'dcFAdd') { A.fields.push({ n: '', v: '', inline: true }); sync(); const f = $$('[data-fn]', body); f[f.length - 1].focus(); }
+          else if (id === 'annAdd') { L.push({ t: 'nov', text: '', on: true }); sync(); const ins = $$('[data-atx]', body); ins[ins.length - 1].focus(); }
+          else if (id === 'annPut') { applyTpl('upd'); sync(); fillTpl(); msg('✔ Listo, ya está en el mensaje.'); }
+          else if (id === 'dcAddB') { q('#dcAddBox').hidden = !q('#dcAddBox').hidden; if (!q('#dcAddBox').hidden) q('#dcAddName').focus(); }
+          else if (id === 'dcAddNo') q('#dcAddBox').hidden = true;
+          else if (id === 'dcAddOk') {
+            t.disabled = true; msg('Probando el webhook con Discord…');
+            const r = await window.dzapi.dcHookAdd(q('#dcAddName').value, q('#dcAddUrl').value);
+            t.disabled = false;
+            if (!r.ok) return msg('⛔ ' + r.error, true);
+            hooks = r.hooks; A.hook = r.id; q('#dcAddUrl').value = ''; q('#dcAddName').value = ''; q('#dcAddBox').hidden = true; fillHooks(); prev(); msg('✔ Canal guardado.');
+          }
+          else if (id === 'dcRenB') { const h = hooks.find(x => x.id === A.hook); q('#dcRenName').value = h ? h.name : ''; q('#dcRenBox').hidden = false; q('#dcRenName').focus(); }
+          else if (id === 'dcRenNo') q('#dcRenBox').hidden = true;
+          else if (id === 'dcRenOk') { const r = await window.dzapi.dcHookRename(A.hook, q('#dcRenName').value); hooks = r.hooks; q('#dcRenBox').hidden = true; fillHooks(); }
+          else if (id === 'dcDelB') {
+            if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = tt('¿Borrar? Toca otra vez'); setTimeout(() => { t.dataset.sure = ''; t.textContent = '🗑️'; }, 4000); return; }
+            const r = await window.dzapi.dcHookDel(A.hook); hooks = r.hooks; t.dataset.sure = ''; t.textContent = '🗑️'; fillHooks(); prev(); msg('Canal borrado de la app (el webhook sigue en Discord hasta que lo borres allá).');
+          }
+          else if (id === 'dcTplSave') { q('#dcTplBox').hidden = !q('#dcTplBox').hidden; if (!q('#dcTplBox').hidden) q('#dcTplName').focus(); }
+          else if (id === 'dcTplNo') q('#dcTplBox').hidden = true;
+          else if (id === 'dcTplOk') {
+            const n = q('#dcTplName').value.trim(); if (!n) return q('#dcTplName').focus();
+            const u = userTpl().filter(x => x.name !== n), tid = 'u' + Date.now().toString(36);
+            u.push({ id: tid, name: n, mode: A.mode, mention: A.mention, title: A.title, text: A.text, url: A.url, color: A.color, fields: A.fields, thumb: A.thumb, footer: A.footer, ts: A.ts, above: A.above, author: A.author, avatar: A.avatar, imgUrl: A.imgUrl });
+            lsSet(DC_TPL, u); A.tpl = tid; q('#dcTplBox').hidden = true; q('#dcTplName').value = ''; fillTpl(); msg('✔ Plantilla guardada.');
+          }
+          else if (id === 'dcTplDel') {
+            if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = tt('¿Borrar? Toca otra vez'); setTimeout(() => { t.dataset.sure = ''; t.textContent = '🗑️'; }, 4000); return; }
+            lsSet(DC_TPL, userTpl().filter(x => x.id !== A.tpl)); A.tpl = ''; t.dataset.sure = ''; t.textContent = '🗑️'; fillTpl();
+          }
+          else if (id === 'dcImgPc') { const r = await window.dzapi.dcPickImage(); if (r && r.ok) { A.img = r; sync(); } else if (r && r.error) msg('⛔ ' + r.error, true); }
+          else if (id === 'dcImgX') { A.img = null; sync(); }
+          else if (id === 'dcCopy') {
+            const p = payload(), e = (p.embeds || [])[0];
+            const txt = A.mode === 'text' ? p.content || '' : [p.content, e && e.title ? `**${e.title}**` : '', e && e.description, ...((e && e.fields) || []).map(f => `**${f.name}**\n${f.value}`)].filter(Boolean).join('\n\n');
+            try { await navigator.clipboard.writeText(txt); } catch (_) { const ta = Object.assign(document.createElement('textarea'), { value: txt }); body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+            msg('✔ Copiado. Pégalo en Discord.');
+          }
+          else if (id === 'dcDone') { const s2 = getStatus(); s2.lastAnn = Date.now(); try { localStorage.setItem(STATUS_KEY, JSON.stringify(s2)); } catch (_) { } msg('✔ Listo: el próximo anuncio empieza desde aquí.'); }
+          else if (id === 'dcSend') {
+            const err = problem(); if (err) return msg('⛔ ' + err, true);
+            const hk = hooks.find(h => h.id === A.hook);
+            if (t.dataset.sure !== '1') { t.dataset.sure = '1'; t.textContent = tt('¿Mandar a {}? Toca otra vez').replace('{}', hk ? hk.name : ''); setTimeout(() => { t.dataset.sure = ''; t.textContent = tt('🚀 Publicar en Discord'); }, 5000); return; }
+            t.dataset.sure = ''; t.disabled = true; t.textContent = tt('Mandando…');
+            const r = await window.dzapi.dcSend(A.hook, payload(), A.img ? A.img.path : null);
+            t.disabled = false; t.textContent = tt('🚀 Publicar en Discord');
+            if (!r.ok) return msg('⛔ ' + r.error, true);
+            if (A.tpl === 'upd') { const s2 = getStatus(); s2.lastAnn = Date.now(); try { localStorage.setItem(STATUS_KEY, JSON.stringify(s2)); } catch (_) { } }
+            addHistory({ title: `Anuncio en Discord (${hk ? hk.name : ''})`, files: [] });
+            msg(`✔ Publicado en ${hk ? hk.name : 'Discord'}.`);
+          }
+        };
+        try { const r = await window.dzapi.dcHooks(); hooks = (r && r.hooks) || []; } catch (_) { }
+        fillHooks(); fillTpl(); sync();
       }
     });
   }
@@ -3604,7 +3854,7 @@
     ['🔧 Con qué sale cada vehículo', 'piezas bateria bujia llantas ruedas radiador puertas vehiculo carro sale con porcentaje daño', () => openVehicleParts()],
     ['🗺️ ¿Dónde sale este item?', 'donde sale spawnea aparece item arma mapa edificios pueblos', () => openWhere()],
     ['🧰 Mis mods: PBO y firma', 'pbo firmar firma bisign clave key empaquetar meter carpeta lz_pack mod', () => openModTools()],
-    ['📣 Anuncio para Discord', 'anuncio discord actualizacion publicar jugadores avisar', () => openAnnounce()],
+    ['📣 Publicar en Discord', 'anuncio discord actualizacion publicar jugadores avisar webhook tarjeta mensaje reinicio evento wipe', () => openAnnounce()],
     ['🔄 Buscar actualización de la app', 'actualizar actualizacion version nueva app instalar', () => checkUpdate(true)],
     ['💾 Respaldo de la misión', 'respaldo backup copia foto diaria', () => openSnapshots()],
     ['🔢 Cuántos hay en el mapa', 'cuantos hay mapa contar conteo cantidad existen ahora spawneados spawneadas exponiadas cuantas', () => openConteo()],
