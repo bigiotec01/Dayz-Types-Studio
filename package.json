@@ -40,6 +40,10 @@
     "appId": "com.latinosz.typesstudio",
     "productName": "DayZ Types Studio",
     "copyright": "Copyright © 2026 bigiotec01",
+    "asarUnpack": [
+      "modtools.js",
+      "mtworker.js"
+    ],
     "files": [
       "main.js",
       "preload.js",

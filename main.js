@@ -453,7 +453,7 @@ const mtBak = () => path.join(app.getPath('documents'), 'DayZ Types Studio', 're
 function mtRun(cmd, args) {
   const { Worker } = require('worker_threads');
   return new Promise(res => {
-    const w = new Worker(path.join(__dirname, 'mtworker.js'), { workerData: { cmd, args } });
+    const w = new Worker(path.join(__dirname.replace(/app\.asar$/, 'app.asar.unpacked'), 'mtworker.js'), { workerData: { cmd, args } });
     w.once('message', m => res(m)); w.once('error', e => res({ ok: false, error: e.message }));
   });
 }
