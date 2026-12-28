@@ -2,7 +2,7 @@
 
 ## 2.10.0
 
-- **📣 Publicar en Discord** (Inicio → Herramientas): pegas el link del webhook del canal que quieras (se guarda cifrado en tu PC, puedes tener varios canales) y mandas el anuncio desde la app, como **💬 texto normal** o como **🃏 tarjeta** (título, color, campos, imagen grande o pequeña, texto de abajo, fecha). Con vista previa igual a Discord, @everyone / @here / nadie, nombre y foto de quien publica, e imagen desde un link o desde tu PC.
+- **📣 Publicar en Discord** (Inicio → Herramientas): pegas el link del webhook del canal que quieras (se guarda cifrado en tu PC, puedes tener varios canales) y mandas el anuncio desde la app, como **💬 texto normal** o como **🃏 tarjeta** (título, color, campos, imagen grande o pequeña, texto de abajo, fecha). Con vista previa igual a Discord, `@everyone` / `@here` / nadie, nombre y foto de quien publica, e imagen desde un link o desde tu PC.
 - **Plantillas**: 🚀 Actualización (con tu formato: 🆕 Novedades, 🔧 Cambios, 🛠️ Correcciones y ⚠️ Aviso), 🔄 Reinicio, 🛠️ Mantenimiento, 🎉 Evento, 🧹 Wipe, y puedes guardar las tuyas.
 - **Al terminar de subir** algo al servidor, la app te pregunta "¿Quieres hacer tu anuncio?" y lo arma con lo que acabas de cambiar, listo para mandar. Si no lo quieres, marca "No me preguntes más".
 - **📣 Post to Discord**: save webhooks for your channels and send announcements as plain text or as a card, with a Discord-style preview, templates, images and mentions. After each upload the app offers to make the announcement.
