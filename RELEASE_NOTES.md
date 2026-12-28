@@ -1,14 +1,11 @@
-## DayZ Types Studio 2.6: tu servidor en una pantalla
+## DayZ Types Studio 2.7: más fácil y más ordenado
 
-- **🏠 Inicio nuevo**: arriba ves cómo está tu servidor (misión, último log, última foto, vigilancia, items sin type) con un botón para cada cosa.
-- **🔎 Buscador**: escribe lo que quieres hacer ("más comida", "apagar helicrash", "mensajes") o el nombre de un item ("LZ_G36") y te lleva directo.
-- **🕘 Historial con Deshacer**: cada vez que subes algo queda anotado en el Inicio con un botón ↩️ Deshacer que pone esos archivos como estaban.
-- **⚖️ Ajustar el loot en grupo**: una barra por categoría (comida, armas, ropa…) para subir o bajar todo en %, con filtro por zona y tier. Ves el total en el mapa antes y después.
-- **🎒 Equipo inicial**: edita con qué aparecen los jugadores (ropa por parte del cuerpo y lo de los bolsillos). Si usas el de fábrica, te crea uno propio.
-- **📢 Mensajes del servidor**: bienvenida al conectarse, mensajes cada X minutos y cuenta regresiva (`db/messages.xml`).
-- **☣️ Zonas contaminadas**: mapa con tus zonas; cambia el lugar y el radio, copia o quita zonas (`cfgeffectarea.json`).
-- **✅ Revisión antes de reiniciar**: en un clic revisa la misión, los .json, el último log, los items sin type de tus mods y tu última foto, y te dice si está listo.
-- Los .json se validan antes de guardar.
-- 2.6.2: agregar y quitar ubicaciones de cada evento (avionetas, carros…) desde Eventos de mi servidor, con mapa.
-- 2.6.1: el equipo inicial lee tu loadout de Expansion o tu init.c (antes salía como si fuera vanilla).
-- Incluye todo lo de la 2.5: items de mis mods sin type (también leyendo los mods directo del servidor), buscar items, bots de Expansion, comparar con vanilla y vigilar el servidor.
+- **🏠 Inicio más ordenado**, en 4 partes: ➕ Agregar cosas · 🎛️ Cambiar mi servidor · 🔎 Ver y revisar · 🛡️ Respaldos, mods y anuncios. Tarjetas más compactas.
+- **🔄 Se actualiza sola**: al abrir te avisa si hay versión nueva en GitHub y con un clic la baja, la instala y se vuelve a abrir. También en "Buscar actualización".
+- **🧰 Mis mods: PBO y firma**: meter una carpeta dentro de un PBO (ej. `Conteo` en LZ_Pack, si ya existe la reemplaza), armar un PBO de una carpeta, firmar con tu `.biprivatekey`, revisar firmas y crear claves nuevas. Antes de cambiar un PBO guarda copia en `Documentos\DayZ Types Studio\respaldos_pbo`. Probado contra tus firmas reales de Zephyr hechas con DS Utils. (Los PBO sin scripts `.c` hay que firmarlos con DS Utils.)
+- **📣 Anuncio para Discord**: arma el anuncio con el formato de Latinos Z (🔵 novedades, 🟡 cambios, 🟢 correcciones, 🔴 aviso) con lo que subiste desde el último anuncio. Lo revisas, lo copias y lo pegas.
+- **🗺️ ¿Dónde sale este item?**: te pinta en el mapa los edificios donde puede salir (zona + categoría + tier) y cerca de qué pueblos. Te avisa si no tiene dónde salir.
+- **📈 Historial del conteo**: guarda un conteo por día y en "Cuántos hay en el mapa" sale la gráfica de los últimos 30 días.
+- **💾 Respaldo diario automático**: con la app abierta saca una foto de la misión del servidor una vez al día (se guardan las últimas automáticas).
+- El instalador ahora abre la app como usuario normal (no como administrador).
+- Incluye todo lo de la 2.6: eventos con ubicaciones y máximos, conteo de lo que está en el mundo, equipo inicial (Expansion e init.c), mensajes, zonas contaminadas y revisión antes de reiniciar.

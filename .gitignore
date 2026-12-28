@@ -10,3 +10,4 @@ Thumbs.db
 *.ADM
 servidor.json
 dist-local/
+test/fixtures/

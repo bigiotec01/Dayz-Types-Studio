@@ -186,3 +186,17 @@ test('init.c: lee la ropa de inicio y la cambia sin romper el código', () => {
   assert.equal(g2.items.filter(i => i.name === 'Jeans_Black').length, 0);
   assert.equal((out.match(/\{/g) || []).length, (out.match(/\}/g) || []).length);
 });
+
+test('dónde sale: cruza mapgroupproto con mapgrouppos y respeta zona, categoría y tier', () => {
+  const proto = `<prototype><group name="Land_Mil_Barracks1" lootmax="10"><usage name="Military"/><container name="lootFloor"><category name="weapons"/><category name="clothes"/><tag name="floor"/></container></group>
+  <group name="Land_House_1W01" lootmax="5"><usage name="Town"/><container name="lootFloor"><category name="food"/></container></group>
+  <group name="Land_Mil_Tent"><usage name="Military"/><container name="lootFloor" lootmax="0"><category name="weapons"/></container></group></prototype>`;
+  const mgp = `<map><group name="Land_Mil_Barracks1" pos="4500 300 10300" rpy="0 0 0" a="0"/><group name="Land_Mil_Barracks1" pos="12000 10 2000" a="0"/><group name="Land_House_1W01" pos="3000 10 2000"/><group name="Land_Mil_Tent" pos="4600 300 10300"/></map>`;
+  const tierAt = (x, z) => (z > 8000 ? 4 : 1);
+  const g36 = { usage: ['Military'], category: 'weapons', value: ['Tier4'] };
+  const r = DIAG.whereSpawns(g36, proto, mgp, tierAt);
+  assert.equal(r.points.length, 1); assert.equal(r.points[0].x, 4500); assert.equal(r.perGroup.Land_Mil_Barracks1, 1);
+  assert.equal(DIAG.whereSpawns({ usage: ['Military'], category: 'weapons', value: [] }, proto, mgp, tierAt).points.length, 2);
+  assert.match(DIAG.whereSpawns({ usage: ['ContaminatedArea'], category: 'weapons', value: ['Tier4'] }, proto, mgp, tierAt).why, /ningún edificio/);
+  assert.equal(DIAG.whereSpawns({ usage: ['Military'], category: 'food' }, proto, mgp, tierAt).points.length, 0);
+});

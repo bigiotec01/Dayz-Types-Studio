@@ -421,6 +421,16 @@ async function scanMods(cfg, names, onProgress) {
   });
 }
 
+// lee un archivo grande de la misión que no se baja siempre (ej. mapgrouppos.xml)
+async function getMissionFile(cfg, rel) {
+  if (!/^[\w.-]+\.xml$/i.test(rel)) throw new Error('Archivo inválido');
+  return withClient(cfg, async S => {
+    const ls = await S.list(cfg.missionPath), f = ls.find(x => x.isFile && x.name.toLowerCase() === rel.toLowerCase());
+    if (!f) return { found: false };
+    return { found: true, size: f.size, text: (await S.read(rjoin(cfg.missionPath, f.name), f.size)).toString('utf8') };
+  });
+}
+
 // lee un solo archivo de la carpeta de logs/profiles (ej. ExpansionMod/Settings/SpawnSettings.json)
 async function getProfileFile(cfg, rel) {
   if (!/^[\w./ -]+$/.test(rel) || rel.split('/').includes('..')) throw new Error('Ruta inválida');
@@ -466,4 +476,4 @@ async function getProfileJson(cfg, sub) {
   });
 }
 
-module.exports = { installConteo, putProfileFile, getProfileFile, listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };
+module.exports = { getMissionFile, installConteo, putProfileFile, getProfileFile, listMods, scanMods, serverRoot, gameplayRefs, getProfileJson, discover, test, pull, push, pullAll, remoteHashes, listLogs, getLog, niceError, CORE, cleanHost, SKIP_DIR, SKIP_FILE };

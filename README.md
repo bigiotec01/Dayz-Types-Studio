@@ -24,6 +24,8 @@ Al abrirla te pregunta **¿Qué quieres hacer?**:
 - 🚗 **Poner un vehículo en el mapa**: lo eliges de la lista de tu servidor, te pregunta si ya tienes su type (si ya existe, no lo repite) y luego marcas dónde sale.
 - 🔫 **Agregar un arma nueva**: das el PBO y eliges dónde sale, qué tan rara es, con qué cargador y qué accesorios (mira, supresor…).
 - 🎚️ **Eventos de mi servidor**: prende o apaga eventos y cambia cuántos carros, helis o trenes quieres en el mapa.
+- 🧰 **Mis mods**: meter carpetas en un PBO, armar PBO, firmar (.bisign) y crear claves.
+- 🔄 **Actualización automática**, 📣 **anuncio para Discord**, 🗺️ **dónde sale un item**, 📈 **historial del conteo** y 💾 **respaldo diario**.
 - 🏠 **Inicio con el estado de tu servidor**, buscador de tareas e historial de lo que subiste con botón **Deshacer**.
 - ⚖️ **Ajustar el loot en grupo** por categoría, zona y tier; 🎒 **equipo inicial**; 📢 **mensajes del servidor**; ☣️ **zonas contaminadas** en el mapa.
 - ✅ **Revisión antes de reiniciar**: misión, .json, log, items sin type y última foto en un clic.

@@ -1443,7 +1443,7 @@
     if (!r.ok) return info('Error al guardar', `<p>${esc(r.error)}</p><p>Se alcanzaron a guardar: ${r.done.map(esc).join(', ') || 'nada'}.</p>`);
     const up = r.done.filter(f => !plan.writes.find(w => w.rel === f && w.remove));
     const rm = plan.writes.filter(w => w.remove).map(w => w.rel);
-    if (mis.fromServer) return pushToServer(mis, up, rm, `Exportar: ${S.jobName || 'trabajo'}`);
+    if (mis.fromServer) { ANN = [{ t: 'nov', text: `${(S.jobName || 'Mod nuevo').replace(/^Sin type /, '')}: nuevo en el servidor.` }]; return pushToServer(mis, up, rm, `Exportar: ${S.jobName || 'trabajo'}`); }
     await info('✔ Guardado', `<p><b>Sube a tu servidor</b> (dentro de <code>mpmissions/dayzOffline.chernarusplus/</code>):</p>
       <ul>${up.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>
       ${rm.length ? `<p><b>Borra en el servidor</b> (ya no se usan):</p><ul>${rm.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
@@ -1582,7 +1582,9 @@
     return r;
   }
   // después de guardar en la copia local: subir al servidor
-  async function pushToServer(mis, rels, removes, label) {
+  let ANN = null; // líneas sugeridas para el anuncio de Discord del próximo cambio que se suba
+  async function pushToServer(...a) { try { return await pushToServer0(...a); } finally { ANN = null; } }
+  async function pushToServer0(mis, rels, removes, label) {
     const b = await modal('⬆️ Subir al servidor', `<p>Listo para subir a <code>${esc(mis.remote)}</code>:</p>
       <ul>${rels.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>
       ${removes.length ? `<p>Y renombrar a <code>.bak</code> en el servidor (ya no se usan):</p><ul>${removes.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
@@ -1591,7 +1593,7 @@
     const r = await withBusy('Subiendo al servidor…', () => window.dzapi.srvPush(mis.dir, rels, removes));
     if (!r.ok && r.conflicts) { await info('⚠️ Alguien cambió el servidor', `<p>Estos archivos cambiaron en el servidor después de que los bajé, así que no subí nada para no borrar esos cambios:</p><ul>${r.conflicts.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul><p>Vuelve a exportar: la app los baja de nuevo con los cambios.</p>`); return false; }
     if (!r.ok) { await info('Error al subir', `<p>${esc(r.error)}</p>`); return false; }
-    addHistory({ title: label || 'Cambios subidos', files: [...rels, ...removes].map(f => f.split('/').pop()), undo: r.undo || null });
+    addHistory({ title: label || 'Cambios subidos', files: [...rels, ...removes].map(f => f.split('/').pop()), undo: r.undo || null, ann: ANN || annFromLabel(label) }); ANN = null;
     await info('✔ Subido al servidor', `<p>Subí ${r.uploaded.length} archivo(s)${r.renamed.length ? ` y renombré ${r.renamed.length} a .bak` : ''}.</p><p><b>Reinicia el servidor</b> desde el panel de tu hosting para que cargue los cambios.</p>${r.undo ? '<p class="muted small">🕰️ Guardé cómo estaban esos archivos antes de subir. Si algo sale mal: <b>Inicio → Fotos de mi misión</b> → «Antes de subir…» → Volver.</p>' : ''}`);
     return true;
   }
@@ -1663,7 +1665,8 @@
     $('#diagOut').innerHTML = '<div class="notes">✔ Arreglos guardados. Vuelve a revisar para confirmar.</div>';
   }
   // enseña los cambios (rojo/verde), guarda con .bak y, si vino del servidor, ofrece subir
-  async function reviewAndSave(mis, orig, T, changes, title) {
+  async function reviewAndSave(...a) { try { return await reviewAndSave0(...a); } finally { ANN = null; } }
+  async function reviewAndSave0(mis, orig, T, changes, title) {
     const writes = [];
     for (const [rel, t] of Object.entries(T)) if (t !== orig[rel]) writes.push({ rel, content: t });
     for (const c of changes) if (c.remove && !writes.find(w => w.rel === c.rel)) writes.push({ rel: c.rel, remove: true });
@@ -2137,6 +2140,12 @@
       if (x.nominal !== e.nominal) what.push(`${/^Vehicle/i.test(e.name) ? 'máximo en el mapa' : 'cuántos'} ${e.nominal} → ${x.nominal}`);
       changes.push({ rel: e.rel, head: `── ${e.name}: ${what.join(', ') || 'mín/máx'}${r.notes.length ? ' (' + r.notes.join('; ') + ')' : ''}`, del: d.del, add: d.add });
     }
+    const evName = n => n.replace(/^(Vehicle|Static|Item|Animal|Infected)/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+    ANN = list.filter(changed).map(e => { const x = E[key(e.name)], k = key(e.name), add = (P[k] || []).filter(p => !(P0[k] || []).includes(p)).length, bits = [];
+      if (x.active !== e.active) return { t: x.active ? 'nov' : 'cam', text: `${evName(e.name)}: ${x.active ? 'ahora salen en el servidor' : 'ya no salen por ahora'}.` };
+      if (x.nominal > e.nominal) bits.push(`ahora puede haber hasta ${x.nominal} en el mapa`); else if (x.nominal < e.nominal) bits.push(`ahora hay menos (máximo ${x.nominal})`);
+      if (add) bits.push(`${add} lugar(es) nuevo(s) donde salen`);
+      return { t: 'cam', text: `${evName(e.name)}: ${bits.join(' y ') || 'ajustes en cómo salen'}.` }; });
     await reviewAndSave(mis, files, T, changes, '🎚️ Revisa los cambios de eventos');
   }
 
@@ -2791,6 +2800,8 @@
     }
     const changes = Object.entries(byRel).map(([rel, l]) => ({ rel, head: `── ${l.length} item(s)`, add: l.slice(0, 300).join('\n') + (l.length > 300 ? `\n… y ${l.length - 300} más` : '') + '\n' }));
     if (!changes.length) return info('Sin cambios', '<p>Con esos filtros no hay items que cambiar.</p>');
+    const up = cats.filter(c => pct[c] > 0), dn = cats.filter(c => pct[c] < 0), cn = c => String(CAT_ES[c] || c).replace(/^\S+\s/, '').toLowerCase();
+    ANN = [{ t: 'cam', text: `Loot${fU ? ' en ' + (D.USAGE_ES[fU] || fU) : ''}: ${[up.length ? 'más ' + up.map(cn).join(', ') : '', dn.length ? 'menos ' + dn.map(cn).join(', ') : ''].filter(Boolean).join(' y ')}.` }];
     await reviewAndSave(M.mis, M.files, T, changes, '⚖️ Revisa: loot en grupo');
   }
 
@@ -3197,6 +3208,7 @@
     if (!r || !r.ok) return info('No pude leer', `<p>${esc((r && r.error) || 'Error')}</p>`);
     const C = r.found ? parseConteo(r.text) : null;
     const V2 = C && C.__v2; if (C) delete C.__v2;
+    if (C) saveConteoHist(C, r.date);
     if (!C) return conteoInstallInfo(r.found ? 'El archivo del conteo está vacío o a medias. Espera 2 minutos y vuelve a intentar.' : 'Todavía no encuentro el conteo en tu servidor.');
     // nominal/min de tu misión para comparar (si ya la bajé)
     const NOM = {};
@@ -3214,7 +3226,7 @@
       const nomCell = n => { const t = NOM[key(n)]; return t ? `${+t.nominal || 0} (${+t.min || 0})` : '<span class="muted small">—</span>'; };
       return `${L.length > 1 ? `<p><b>${nf(sum)}</b> ${V2 ? 'en el mundo' : 'en total'} entre ${L.length} tipo(s) que contienen "${esc(q)}".</p>` : ''}
         <table class="ctab"><tr><th>Item</th>${V2 ? '<th>🌍 En el mundo</th><th class="muted">Jugadores</th><th class="muted">Guardado</th>' : '<th>Hay ahora</th>'}<th>Nominal (mín)</th></tr>${L.map(n => { const v = C[n];
-          return `<tr><td><code>${esc(n)}</code></td>${V2 ? `<td><b class="big">${nf(v.suelo)}</b></td><td class="muted">${nf(v.jug)}</td><td class="muted">${nf(v.guard)}</td>` : `<td><b class="big">${nf(v.total)}</b></td>`}<td>${nomCell(n)}</td></tr>`; }).join('')}</table>
+          return `<tr data-ctn="${esc(n)}" style="cursor:pointer" title="Ver gráfica"><td><code>${esc(n)}</code></td>${V2 ? `<td><b class="big">${nf(v.suelo)}</b></td><td class="muted">${nf(v.jug)}</td><td class="muted">${nf(v.guard)}</td>` : `<td><b class="big">${nf(v.total)}</b></td>`}<td>${nomCell(n)}</td></tr>`; }).join('')}</table>
         ${part.length + exact.length > 80 ? '<p class="muted small">Muestro los primeros 80; escribe algo más exacto.</p>' : ''}`;
     };
     await modal('🔢 Cuántos hay en el mapa', `
@@ -3223,9 +3235,250 @@
       <div id="ctOut"></div>
       <p class="muted small">${V2 ? '🌍 <b>En el mundo</b>: lo que está suelto ahora mismo (loot en el suelo y vehículos). <b>Jugadores</b>: lo que llevan encima (también desconectados). <b>Guardado</b>: dentro de carpas, barriles, carros o puesto en puertas.' : '⚠ Tu servidor tiene el conteo viejo (todo junto). Actualiza LZ_Pack para ver separado lo que está en el mundo.'} ${Object.keys(NOM).length ? '' : 'Para ver el nominal al lado, toca antes "Revisar misión".'}</p>`, {
       wide: true, okText: 'Cerrar', noCancel: true,
-      onOpen: body => { const q = $('#ctQ', body), out = $('#ctOut', body); const go = () => { out.innerHTML = render(q.value); }; q.oninput = go; q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); setTimeout(() => q.focus(), 30); }
+      onOpen: body => { const q = $('#ctQ', body), out = $('#ctOut', body); const go = () => { out.innerHTML = render(q.value); const rows = $$('[data-ctn]', out); if (rows.length) out.insertAdjacentHTML('beforeend', `<div id="ctChart">${conteoChart(rows[0].dataset.ctn)}</div>`); }; out.onclick = e => { const r = e.target.closest('[data-ctn]'); if (r && $('#ctChart', out)) $('#ctChart', out).innerHTML = conteoChart(r.dataset.ctn); }; q.oninput = go; q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); setTimeout(() => q.focus(), 30); }
     });
   }
+
+  // ---------- 2.7: 📦 Mis mods: armar PBO y firmar ----------
+  const MODKEY = 'dzts-modkey';
+  const getModKey = () => { try { return localStorage.getItem(MODKEY) || ''; } catch (_) { return ''; } };
+  const setModKey = p => { try { localStorage.setItem(MODKEY, p || ''); } catch (_) { } };
+  const baseName = p => String(p || '').split(/[\\/]/).pop();
+  const dirName = p => String(p || '').replace(/[\\/][^\\/]*$/, '');
+  const mtRes = r => {
+    const lines = [];
+    if (r.signed) lines.push(`✔ Firmado con <b>${esc(r.signed.key)}</b>: <code>${esc(baseName(r.signed.bisign))}</code>`);
+    if (r.signError) lines.push(`<span class="bad">⚠ No se firmó: ${esc(r.signError)}</span>`);
+    if (r.warn && r.warn.length) lines.push(...r.warn.map(w => `<span class="bad">⚠ ${esc(w)}</span>`));
+    if (r.backup && r.backup.length) lines.push(`<span class="muted small">Respaldo del anterior: <code>${esc(dirName(r.backup[0]))}</code></span>`);
+    return lines.map(l => `<p>${l}</p>`).join('');
+  };
+  async function keyField(body) {
+    const k = getModKey();
+    $('#mkKey', body).textContent = k ? baseName(k) : 'sin clave (no se firma)';
+    $('#mkPick', body).onclick = async () => { const p = await window.dzapi.mtPick('key', k || undefined); if (p) { setModKey(p); $('#mkKey', body).textContent = baseName(p); } };
+    $('#mkNone', body).onclick = () => { setModKey(''); $('#mkKey', body).textContent = 'sin clave (no se firma)'; };
+  }
+  const keyRow = `<div class="row small" style="gap:8px;align-items:center;margin:8px 0">🔑 Firmar con: <b id="mkKey"></b><button id="mkPick">Elegir clave…</button><button id="mkNone" title="No firmar">✕</button></div>`;
+
+  async function openModTools() {
+    if (!window.dzapi || !window.dzapi.mt) return info('Mis mods', '<p>Esto funciona en la app de escritorio.</p>');
+    const k = getModKey();
+    const pick = await modal('📦 Mis mods: armar PBO y firmar', `
+      <p class="small">Para tus mods (como LZ_Pack). Antes de cambiar un PBO se guarda una copia en <code>Documentos\\DayZ Types Studio\\respaldos_pbo</code>.</p>
+      <div class="hgrid">
+        <button class="homecard" data-mt="add"><span class="hi">➕</span><b>Meter una carpeta en un PBO</b><span>Ej. meter <code>Conteo</code> dentro de LZ_Pack. Si ya existe, la reemplaza.</span></button>
+        <button class="homecard" data-mt="pack"><span class="hi">📦</span><b>Armar un PBO de una carpeta</b><span>Tu mod sin empaquetar → <code>.pbo</code> listo para Addons.</span></button>
+        <button class="homecard" data-mt="sign"><span class="hi">✍️</span><b>Firmar un PBO</b><span>Crea el <code>.bisign</code> con tu clave para que no boten a los jugadores.</span></button>
+        <button class="homecard" data-mt="verify"><span class="hi">🔍</span><b>Revisar firmas</b><span>Te dice si el <code>.bisign</code> de un PBO sirve con las claves de tu mod.</span></button>
+        <button class="homecard" data-mt="keys"><span class="hi">🔑</span><b>Crear clave nueva</b><span>Hace un par <code>.bikey</code> (para el servidor) y <code>.biprivatekey</code> (solo tuya).</span></button>
+      </div>
+      <p class="muted small">Clave para firmar: <b>${k ? esc(baseName(k)) : 'todavía no elegida'}</b>. Los modelos y texturas tienen que estar ya convertidos (.p3d, .paa) como siempre.</p>`, {
+      wide: true, okText: 'Cerrar', noCancel: true,
+      onOpen: body => { body.onclick = e => { const b = e.target.closest('[data-mt]'); if (!b) return; const c = b.dataset.mt; $('#mOk').click(); setTimeout(() => ({ add: mtAdd, pack: mtPack, sign: mtSign, verify: mtVerify, keys: mtKeys })[c](), 60); }; }
+    });
+  }
+  async function mtAdd() {
+    const pbo = await window.dzapi.mtPick('pbo'); if (!pbo) return;
+    const S0 = await withBusy('Leyendo el PBO…', () => window.dzapi.mt('summary', { pbo }));
+    if (!S0.ok) return info('No pude leer el PBO', `<p>${esc(S0.error)}</p>`);
+    let dir = null, asName = '';
+    const ok = await modal(`➕ Meter una carpeta en ${esc(baseName(pbo))}`, `
+      <p class="small">Prefijo <code>${esc(S0.prefix)}</code> · ${S0.files} archivos · carpetas: ${S0.folders.map(f => `<code>${esc(f.name)}</code>`).join(' ')}</p>
+      <div class="row" style="gap:8px;align-items:center"><button id="maDir">📁 Elegir la carpeta…</button><span id="maDirTxt" class="muted small">ninguna</span></div>
+      <label class="small" style="display:block;margin-top:8px">Nombre dentro del PBO <input id="maAs" placeholder="ej. Conteo"></label>
+      <p class="muted small" id="maNote">Si ya hay una carpeta con ese nombre adentro, se reemplaza completa.</p>
+      ${keyRow}<div id="mErr" class="merr"></div>`, {
+      okText: 'Meter y firmar',
+      onOpen: body => { keyField(body); $('#maDir', body).onclick = async () => { const d = await window.dzapi.mtPick('folder'); if (!d) return; dir = d; $('#maDirTxt', body).textContent = d; if (!$('#maAs', body).value) $('#maAs', body).value = baseName(d); };
+        $('#maAs', body).oninput = () => { const v = $('#maAs', body).value.trim().toLowerCase(); const hit = S0.folders.find(f => f.name.toLowerCase() === v); $('#maNote', body).innerHTML = hit ? `<span class="bad">Ya existe <b>${esc(hit.name)}</b> (${hit.n} archivos): se va a reemplazar.</span>` : 'Se agrega como carpeta nueva.'; }; },
+      validate: body => { asName = $('#maAs', body).value.trim(); return !dir ? 'Elige la carpeta.' : !/^[\w .\\/-]+$/.test(asName) ? 'Pon un nombre válido.' : null; }
+    });
+    if (!ok) return;
+    const r = await withBusy(`Metiendo ${asName} en ${baseName(pbo)}…`, () => window.dzapi.mt('add', { pbo, dir, asName, keyPath: getModKey() }));
+    if (!r.ok) return info('No se pudo', `<p>${esc(r.error)}</p>`);
+    addHistory({ title: `Metí ${asName} en ${baseName(pbo)}`, files: [baseName(pbo)] }); renderPanel();
+    await info('✔ Listo', `<p>${r.replaced ? `Reemplacé <b>${esc(r.inside)}</b> (${r.replaced} archivos viejos) con` : 'Agregué'} ${r.added} archivo(s) en <code>${esc(baseName(pbo))}</code>.</p>${mtRes(r)}<p class="muted small">Súbelo al Workshop y al servidor como siempre.</p><p><button onclick="window.dzapi.openPath(${esc(JSON.stringify(pbo))})">📂 Abrir carpeta</button></p>`);
+  }
+  async function mtPack() {
+    const dir = await window.dzapi.mtPick('folder'); if (!dir) return;
+    const pf = await window.dzapi.mt('prefix', { dir });
+    let out = null, prefix = '';
+    const ok = await modal(`📦 Armar PBO de ${esc(baseName(dir))}`, `
+      <label class="small" style="display:block">Prefijo (ruta interna del mod) <input id="mpPre" value="${esc(pf.prefix || baseName(dir))}"></label>
+      <div class="row" style="gap:8px;align-items:center;margin-top:8px"><button id="mpOut">💾 Dónde guardarlo…</button><span id="mpOutTxt" class="muted small">elige (normalmente la carpeta Addons de tu mod)</span></div>
+      ${keyRow}<p class="muted small">Si ya existe un PBO con ese nombre, se guarda copia antes de reemplazarlo. El prefijo sale del archivo <code>$PBOPREFIX$</code> si la carpeta lo tiene.</p><div id="mErr" class="merr"></div>`, {
+      okText: 'Armar y firmar',
+      onOpen: body => { keyField(body); $('#mpOut', body).onclick = async () => { const p = await window.dzapi.mtPick('save', baseName(dir) + '.pbo'); if (p) { out = p; $('#mpOutTxt', body).textContent = p; } }; },
+      validate: body => { prefix = $('#mpPre', body).value.trim(); return !out ? 'Elige dónde guardar el PBO.' : !prefix ? 'Falta el prefijo.' : null; }
+    });
+    if (!ok) return;
+    const r = await withBusy('Armando el PBO…', () => window.dzapi.mt('pack', { dir, out, prefix, keyPath: getModKey() }));
+    if (!r.ok) return info('No se pudo', `<p>${esc(r.error)}</p>`);
+    addHistory({ title: `Armé ${baseName(out)}`, files: [baseName(out)] }); renderPanel();
+    await info('✔ PBO listo', `<p><code>${esc(baseName(out))}</code>: ${r.files} archivo(s), prefijo <code>${esc(r.prefix)}</code>, ${nf(Math.round(r.bytes / 1024))} KB.</p>${mtRes(r)}<p><button onclick="window.dzapi.openPath(${esc(JSON.stringify(out))})">📂 Abrir carpeta</button></p>`);
+  }
+  async function mtSign() {
+    const pbo = await window.dzapi.mtPick('pbo'); if (!pbo) return;
+    const ok = await modal(`✍️ Firmar ${esc(baseName(pbo))}`, `<p class="small">Se crea <code>${esc(baseName(pbo))}.&lt;clave&gt;.bisign</code> al lado del PBO. Las firmas viejas de ese PBO se guardan en el respaldo y se quitan.</p>${keyRow}<p class="muted small">El servidor tiene que tener la <code>.bikey</code> de esa clave en su carpeta <code>keys</code>.</p><div id="mErr" class="merr"></div>`, { okText: 'Firmar', onOpen: body => keyField(body), validate: () => getModKey() ? null : 'Elige tu clave (.biprivatekey).' });
+    if (!ok) return;
+    const r = await withBusy('Firmando…', () => window.dzapi.mt('sign', { pbo, keyPath: getModKey() }));
+    if (!r.ok) return info(r.code === 'NOSCRIPTS' ? 'Fírmalo con DS Utils' : 'No se pudo', `<p>${esc(r.error)}</p>`);
+    await info('✔ Firmado', mtRes(r));
+  }
+  async function mtVerify() {
+    const pbo = await window.dzapi.mtPick('pbo'); if (!pbo) return;
+    const r = await withBusy('Revisando firmas…', () => window.dzapi.mt('verify', { pbo }));
+    if (!r.ok) return info('No se pudo', `<p>${esc(r.error)}</p>`);
+    await info(`🔍 Firmas de ${esc(baseName(pbo))}`, (r.sigs.length ? r.sigs.map(s => `<p>${s.ok ? '✔' : s.ok === null ? '❔' : '⛔'} <code>${esc(s.sig)}</code> ${s.ok ? `válida con <b>${esc(s.key)}.bikey</b>` : esc(s.why || '')}</p>`).join('') : '<p class="bad">⛔ Este PBO no tiene ninguna firma (.bisign) al lado: si el servidor revisa firmas, va a botar a los jugadores.</p>') + `<p class="muted small">Claves en la carpeta Keys del mod: ${r.keys.length ? r.keys.map(k => `<code>${esc(k)}</code>`).join(' ') : 'ninguna'}</p>`);
+  }
+  async function mtKeys() {
+    let dir = null, kname = '';
+    const ok = await modal('🔑 Crear clave nueva', `
+      <label class="small" style="display:block">Nombre <input id="mkName" placeholder="ej. LatinosZ" maxlength="40"></label>
+      <div class="row" style="gap:8px;align-items:center;margin-top:8px"><button id="mkDir">📁 Dónde guardarla…</button><span id="mkDirTxt" class="muted small">elige</span></div>
+      <p class="muted small">⚠ Guarda la <b>.biprivatekey</b> en un lugar seguro y no la subas a ningún lado (ni dentro del mod). La <b>.bikey</b> va en la carpeta <code>Keys</code> de tu mod y en <code>keys</code> del servidor.</p><div id="mErr" class="merr"></div>`, {
+      okText: 'Crear', onOpen: body => { $('#mkDir', body).onclick = async () => { const d = await window.dzapi.mtPick('dir'); if (d) { dir = d; $('#mkDirTxt', body).textContent = d; } }; },
+      validate: body => { kname = $('#mkName', body).value.trim(); return !/^[A-Za-z0-9_-]{1,40}$/.test(kname) ? 'Nombre: solo letras, números, - y _.' : !dir ? 'Elige la carpeta.' : null; }
+    });
+    if (!ok) return;
+    const r = await window.dzapi.mt('keys', { name: kname, dir });
+    if (!r.ok) return info('No se pudo', `<p>${esc(r.error)}</p>`);
+    setModKey(r.biprivatekey);
+    await info('✔ Clave creada', `<p><code>${esc(baseName(r.bikey))}</code> y <code>${esc(baseName(r.biprivatekey))}</code> en <code>${esc(dir)}</code>.</p><p>La dejé elegida para firmar.</p>`);
+  }
+
+  // ---------- 2.7: 🔄 actualización automática ----------
+  let UPD = null;
+  async function checkUpdate(manual) {
+    if (!window.dzapi || !window.dzapi.updCheck) return;
+    const r = await (manual ? withBusy('Buscando actualización…', () => window.dzapi.updCheck()) : window.dzapi.updCheck());
+    if (!r || !r.ok) { if (manual) info('No pude revisar', `<p>${esc((r && r.error) || 'Error')}</p>`); return; }
+    UPD = r.newer && r.url ? r : null;
+    const bar = $('#hUpd');
+    if (bar) { bar.hidden = !UPD; if (UPD) bar.innerHTML = `🔄 <b>Hay versión nueva: ${esc(r.latest)}</b> (tienes ${esc(r.current)}). <button id="hUpdGo">Actualizar ahora</button>`; }
+    if (manual && !UPD) info('Estás al día', `<p>Tienes la versión <b>${esc(r.current)}</b>, que es la más nueva publicada${r.latest ? ` (${esc(r.latest)})` : ''}.</p>`);
+    if (manual && UPD) installUpdate();
+  }
+  async function installUpdate() {
+    if (!UPD) return;
+    const ok = await modal(`🔄 Actualizar a ${esc(UPD.latest)}`, `<p>Bajo el instalador (${nf(Math.round(UPD.size / 1048576))} MB), cierro la app, se instala solo y se vuelve a abrir. Windows te va a pedir permiso: dile que sí.</p>${UPD.notes ? `<details><summary class="small">Qué trae</summary><pre class="small" style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(UPD.notes)}</pre></details>` : ''}<p class="muted small">Tus datos (servidor, fotos, historial) no se tocan.</p><div id="updProg" class="small"></div>`, { okText: 'Actualizar' });
+    if (!ok) return;
+    window.dzapi.onUpdProgress(p => { const el = $('#busyP'); if (el) el.textContent = `${p.total ? Math.round(p.got / p.total * 100) + '%' : nf(Math.round(p.got / 1048576)) + ' MB'}`; });
+    const r = await withBusy('Bajando la actualización…', () => window.dzapi.updInstall(UPD.url, UPD.name));
+    if (!r || !r.ok) return info('No se pudo actualizar', `<p>${esc((r && r.error) || 'Error')}</p><p class="small">Puedes bajarla a mano: <code>${esc(UPD.page || '')}</code></p>`);
+  }
+  document.addEventListener('click', e => { if (e.target.id === 'hUpdGo') installUpdate(); });
+  setTimeout(() => checkUpdate(false), 4000);
+
+
+  // ---------- 2.7: 📢 anuncio para Discord (formato Latinos Z) ----------
+  const annFromLabel = l => { const t = String(l || '').replace(/^[^\wÁÉÍÓÚÑáéíóúñ]+/, '').replace(/^Revisa:?\s*/i, '').trim(); return t && !/^(los arreglos|Exportar)/i.test(t) ? [{ t: 'cam', text: t[0].toUpperCase() + t.slice(1) + '.' }] : []; };
+  const ANN_ICON = { nov: '🔵', cam: '🟡', cor: '🟢', avi: '🔴' };
+  async function openAnnounce() {
+    const st = getStatus(), since = st.lastAnn || 0;
+    const L = [];
+    for (const h of (st.history || []).filter(h => h.date > since).reverse()) for (const a of (h.ann || [])) L.push({ t: a.t, text: a.text, on: true, when: h.date });
+    const d = new Date(), fecha = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const build = () => {
+      const sec = (t, head) => { const it = L.filter(x => x.on && x.t === t && x.text.trim()); return it.length ? `${head}\n\n${it.map(x => `${ANN_ICON[t]} ${x.text.trim()}`).join('\n\n')}\n\n` : ''; };
+      const body = sec('nov', '🆕 NOVEDADES') + sec('cam', '🔧 CAMBIOS') + sec('cor', '🛠️ CORRECCIONES') + sec('avi', '⚠️ AVISO IMPORTANTE');
+      return `@everyone\n\n🚀 ACTUALIZACIÓN — ${fecha}\n\n${body}`.trim();
+    };
+    const rowH = (x, i) => `<div class="annrow ${x.on ? '' : 'off'}"><input type="checkbox" data-aon="${i}" ${x.on ? 'checked' : ''} title="Incluir"><select data-at="${i}">${Object.entries({ nov: '🔵 Novedad', cam: '🟡 Cambio', cor: '🟢 Corrección', avi: '🔴 Aviso' }).map(([k, v]) => `<option value="${k}" ${x.t === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input data-atx="${i}" value="${esc(x.text)}" placeholder="Nombre: qué cambió"></div>`;
+    await modal('📢 Anuncio para Discord', `
+      <p class="small">${L.length ? `Armé el anuncio con lo que subiste${since ? ' desde el último anuncio' : ''}. Revisa cada línea (empieza con el nombre, dos puntos y qué cambió), quita lo que no quieras y copia.` : 'No hay cambios nuevos desde el último anuncio. Escribe las líneas tú.'}</p>
+      <div id="annRows"></div><button id="annAdd">➕ Agregar línea</button>
+      <textarea id="annOut" readonly style="width:100%;height:220px;margin-top:8px;font-family:ui-monospace,monospace;font-size:12px"></textarea>
+      <div class="row" style="gap:8px;margin-top:6px"><button id="annCopy">📋 Copiar</button><button id="annDone" title="Los próximos anuncios empiezan desde aquí">✔ Ya lo publiqué</button><span id="annMsg" class="muted small"></span></div>
+      <p class="muted small">No inventa nada: solo lo que subiste con la app. Agrega cómo se consigue algo (evento, donación) si aplica.</p>`, {
+      wide: true, okText: 'Cerrar', noCancel: true,
+      onOpen: body => {
+        const out = () => { $('#annOut', body).value = build(); };
+        const rows = () => { $('#annRows', body).innerHTML = L.map(rowH).join(''); out(); };
+        body.oninput = e => { const t = e.target; if (t.dataset.atx != null) { L[+t.dataset.atx].text = t.value; out(); } };
+        body.onchange = e => { const t = e.target; if (t.dataset.aon != null) { L[+t.dataset.aon].on = t.checked; t.closest('.annrow').classList.toggle('off', !t.checked); out(); } else if (t.dataset.at != null) { L[+t.dataset.at].t = t.value; out(); } };
+        body.onclick = async e => {
+          if (e.target.id === 'annAdd') { L.push({ t: 'nov', text: '', on: true }); rows(); const ins = $$('[data-atx]', body); ins[ins.length - 1].focus(); }
+          if (e.target.id === 'annCopy') { try { await navigator.clipboard.writeText(build()); $('#annMsg', body).textContent = '✔ Copiado. Pégalo en Discord.'; } catch (_) { $('#annOut', body).select(); document.execCommand('copy'); $('#annMsg', body).textContent = '✔ Copiado.'; } }
+          if (e.target.id === 'annDone') { const s2 = getStatus(); s2.lastAnn = Date.now(); try { localStorage.setItem(STATUS_KEY, JSON.stringify(s2)); } catch (_) { } $('#annMsg', body).textContent = '✔ Listo: el próximo anuncio empieza desde aquí.'; }
+        };
+        rows();
+      }
+    });
+  }
+  // ---------- 2.7: 🗺️ ¿dónde sale este item? ----------
+  async function openWhere(q0) {
+    if (!hasSrvApi()) return info('Dónde sale', '<p>Esto funciona en la app de escritorio.</p>');
+    const M = await toolMission('🗺️ Dónde sale un item');
+    if (!M) return;
+    if (!M.mis.proto) return info('Falta mapgroupproto.xml', '<p>Tu misión no tiene <code>mapgroupproto.xml</code>, así que no sé qué edificios dan loot.</p>');
+    if (!M.mis.fromServer) return info('Dónde sale', '<p>Para esto necesito leer <code>mapgrouppos.xml</code> del servidor: elige la misión del servidor.</p>');
+    const P = await withBusy('Bajando la lista de edificios del mapa (mapgrouppos.xml, la primera vez tarda un poco)…', () => window.dzapi.srvMapGroupPos());
+    if (!P || !P.ok || !P.found) return info('Falta mapgrouppos.xml', `<p>No encontré <code>mapgrouppos.xml</code> en la misión del servidor${P && P.error ? `: ${esc(P.error)}` : ''}.</p>`);
+    const TY = lastTypes(M.files, M.order), names = Object.values(TY).map(t => t.name).sort();
+    const isCh = /chern/i.test(S.map || 'chernarus');
+    const render = q => {
+      const t = TY[key(q.trim())];
+      if (!q.trim()) return '<p class="muted small">Escribe el nombre exacto del item, ej. <code>LZ_G36</code>.</p>';
+      if (!t) return `<p>No encontré <b>${esc(q)}</b> en tus types.</p>`;
+      if (!t.nominal) return `<p>⛔ <b>${esc(t.name)}</b> tiene nominal 0: no sale como loot.</p>`;
+      const r = DIAG.whereSpawns(t, M.mis.proto, P.text, D.tierAt);
+      const near = {}; for (const p of r.points) { let best = null, bd = 1e9; for (const [n, x, z] of D.CHERNARUS_TOWNS) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = n; } } if (best && bd < 1500) near[best] = (near[best] || 0) + 1; }
+      const top = Object.entries(near).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      return `<p><b>${esc(t.name)}</b> · zonas: ${t.usage.map(u => `<code>${esc(D.USAGE_ES[u] || u)}</code>`).join(' ') || '—'} · tiers: ${t.value.map(esc).join(', ') || 'todos'} · categoría: <code>${esc(t.category || '—')}</code>${t.tag.length ? ` · tag: ${t.tag.map(esc).join(', ')}` : ''}</p>
+        ${r.points.length ? `<p>✔ Puede salir en <b>${nf(r.points.length)}</b> edificio(s) de ${r.groups} tipo(s). Nominal ${t.nominal}.</p>` : `<p class="bad">⛔ No tiene dónde salir: ${esc(r.why)}.</p>`}
+        <div class="row" style="gap:14px;align-items:flex-start;flex-wrap:wrap">${isCh ? `<div class="evmap" style="width:380px">${mapSvg({ points: r.points.slice(0, 3000).map(p => ({ x: p.x, z: p.z })), small: true })}</div>` : ''}
+        <div style="flex:1;min-width:220px">${top.length ? `<b class="small">Cerca de:</b><table class="ctab">${top.map(([n, c]) => `<tr><td>${esc(n)}</td><td>${c}</td></tr>`).join('')}</table>` : ''}
+        ${Object.keys(r.perGroup).length ? `<details class="small" style="margin-top:6px"><summary>Edificios</summary>${Object.entries(r.perGroup).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([g, c]) => `<div><code>${esc(g)}</code> ${c}</div>`).join('')}</details>` : ''}</div></div>
+        <p class="muted small">Los tiers del mapa son aproximados. Eventos (helicrash, avionetas, cajas) no salen aquí: esos los manda el evento.</p>`;
+    };
+    await modal('🗺️ ¿Dónde sale este item?', `<div class="row" style="gap:8px"><input id="whQ" list="whList" placeholder="Escribe el item, ej. LZ_G36" style="flex:1" value="${esc(q0 || '')}"><datalist id="whList">${names.slice(0, 9000).map(n => `<option value="${esc(n)}">`).join('')}</datalist></div><div id="whOut" style="margin-top:8px"></div>`, {
+      wide: true, okText: 'Cerrar', noCancel: true,
+      onOpen: body => { const q = $('#whQ', body), out = $('#whOut', body); let t; const go = () => { out.innerHTML = render(q.value); }; q.oninput = () => { clearTimeout(t); t = setTimeout(go, 250); }; q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); setTimeout(() => q.focus(), 30); }
+    });
+  }
+
+  // ---------- 2.7: 📈 historial del conteo (se guarda solo cuando la app lo lee, y cada hora con la app abierta) ----------
+  const CH_KEY = 'dzts-conteo-hist';
+  const dayKey = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  function saveConteoHist(C, date) {
+    try {
+      const H = JSON.parse(localStorage.getItem(CH_KEY) || '{}'), day = dayKey(date || Date.now()), row = {};
+      for (const [n, v] of Object.entries(C)) { const m = v.suelo != null ? v.suelo : v.total; if (m) row[n] = m; }
+      H[day] = row;
+      const days = Object.keys(H).sort(); for (const d of days.slice(0, Math.max(0, days.length - 45))) delete H[d];
+      localStorage.setItem(CH_KEY, JSON.stringify(H));
+    } catch (_) { }
+  }
+  function conteoChart(name) {
+    let H = {}; try { H = JSON.parse(localStorage.getItem(CH_KEY) || '{}'); } catch (_) { }
+    const days = Object.keys(H).sort().slice(-30); if (days.length < 2) return '<p class="muted small">📈 La gráfica sale cuando haya conteos de 2 días o más (se guarda uno por día cuando abres esto, o cada hora con la app abierta).</p>';
+    const vals = days.map(d => H[d][name] || 0), mx = Math.max(1, ...vals), W = 420, Hh = 90, step = W / (days.length - 1);
+    const pts = vals.map((v, i) => `${(i * step).toFixed(1)},${(Hh - v / mx * (Hh - 10) - 4).toFixed(1)}`).join(' ');
+    return `<div class="small" style="margin-top:8px"><b>📈 ${esc(name)} en el mundo, últimos ${days.length} días</b> (máx. ${nf(mx)}, hoy ${nf(vals[vals.length - 1])})
+      <svg viewBox="0 0 ${W} ${Hh}" style="width:100%;max-width:${W}px;height:${Hh}px;background:var(--panel2);border-radius:6px;display:block;margin-top:4px"><polyline points="${pts}" fill="none" stroke="#5aa9e6" stroke-width="2"/>${vals.map((v, i) => `<circle cx="${(i * step).toFixed(1)}" cy="${(Hh - v / mx * (Hh - 10) - 4).toFixed(1)}" r="2.5" fill="#5aa9e6"><title>${days[i]}: ${v}</title></circle>`).join('')}</svg>
+      <div class="muted" style="display:flex;justify-content:space-between;max-width:${W}px"><span>${days[0]}</span><span>${days[days.length - 1]}</span></div></div>`;
+  }
+  async function conteoTick() {
+    try {
+      if (!window.dzapi || !window.dzapi.srvConteo) return;
+      await loadSrv(); if (!srvReady() || !srv.logsPath) return;
+      const r = await window.dzapi.srvConteo(); if (!r || !r.ok || !r.found) return;
+      const C = parseConteo(r.text); if (!C) return; delete C.__v2; saveConteoHist(C, r.date);
+    } catch (_) { }
+  }
+  // ---------- 2.7: 💾 respaldo diario automático (una foto de la misión al día, con la app abierta) ----------
+  async function dailyTick() {
+    try {
+      if (!window.dzapi || !window.dzapi.snapDaily) return;
+      await loadSrv(); if (!srvReady()) return;
+      const r = await window.dzapi.snapDaily();
+      if (r && r.ok && r.id) { setStatus('snap', { date: Date.now() }); addHistory({ title: 'Respaldo diario de la misión', files: [] }); renderPanel(); }
+    } catch (_) { }
+  }
+  setTimeout(conteoTick, 25000); setInterval(conteoTick, 60 * 60e3);
+  setTimeout(dailyTick, 90000); setInterval(dailyTick, 3 * 60 * 60e3);
 
   // ---------- 2.6: panel de inicio, buscador e historial ----------
   const STATUS_KEY = 'dzts-status';
@@ -3287,6 +3540,11 @@
   };
   // buscador de tareas
   const TASKS = [
+    ['🗺️ ¿Dónde sale este item?', 'donde sale spawnea aparece item arma mapa edificios pueblos', () => openWhere()],
+    ['🧰 Mis mods: PBO y firma', 'pbo firmar firma bisign clave key empaquetar meter carpeta lz_pack mod', () => openModTools()],
+    ['📣 Anuncio para Discord', 'anuncio discord actualizacion publicar jugadores avisar', () => openAnnounce()],
+    ['🔄 Buscar actualización de la app', 'actualizar actualizacion version nueva app instalar', () => checkUpdate(true)],
+    ['💾 Respaldo de la misión', 'respaldo backup copia foto diaria', () => openSnapshots()],
     ['🔢 Cuántos hay en el mapa', 'cuantos hay mapa contar conteo cantidad existen ahora spawneados spawneadas exponiadas cuantas', () => openConteo()],
     ['📦 Agregar un mod nuevo', 'agregar mod nuevo pbo importar', () => showTab('import')],
     ['🔫 Agregar un arma nueva', 'arma nueva rifle pistola agregar pbo cargador mira supresor', () => addWeapon()],
@@ -3341,6 +3599,10 @@
   $('#hZones').onclick = () => openZones();
   $('#hPre').onclick = () => preRestartCheck();
   $('#hCount').onclick = () => openConteo();
+  $('#hWhere').onclick = () => openWhere();
+  $('#hModTools').onclick = () => openModTools();
+  $('#hAnn').onclick = () => openAnnounce();
+  $('#hUpdCheck').onclick = () => checkUpdate(true);
 
   // Ayuda ❓ en lenguaje simple
   const HELP = {

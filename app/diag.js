@@ -857,5 +857,38 @@
     return t;
   }
 
-  window.DIAG = { initGear, initGearApply, analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
+
+  // ---- ¿dónde sale un item? cruza mapgroupproto (qué edificio acepta qué) con mapgrouppos (dónde está cada edificio) ----
+  function protoGroups(text) {
+    const G = {};
+    for (const g of String(text || '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<group\s+name\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/group>/gi)) {
+      const us = new Set([...g[2].matchAll(/<usage\s+name\s*=\s*"([^"]+)"/gi)].map(m => key(m[1])));
+      const cont = [];
+      for (const c of g[2].matchAll(/<container\b([^>]*)>([\s\S]*?)<\/container>/gi)) {
+        if (/lootmax\s*=\s*"0"/i.test(c[1])) continue;
+        cont.push({ cats: new Set([...c[2].matchAll(/<category\s+name\s*=\s*"([^"]+)"/gi)].map(m => key(m[1]))), tags: new Set([...c[2].matchAll(/<tag\s+name\s*=\s*"([^"]+)"/gi)].map(m => key(m[1]))) });
+      }
+      G[key(g[1])] = { name: g[1], us, cont };
+    }
+    return G;
+  }
+  function whereSpawns(item, protoText, mgpText, tierAt) {
+    const G = protoGroups(protoText), uses = (item.usage || []).map(key), cat = key(item.category || ''), tags = (item.tag || []).map(key), vals = (item.value || []).map(v => +String(v).replace(/\D/g, '')).filter(Boolean);
+    const okGroup = {};
+    for (const [k, g] of Object.entries(G)) {
+      if (!uses.some(u => g.us.has(u))) continue;
+      const fit = g.cont.some(c => (!cat || c.cats.has(cat)) && (!tags.length || tags.some(t => c.tags.has(t))));
+      if (fit) okGroup[k] = g.name;
+    }
+    const pts = [], perGroup = {};
+    for (const m of String(mgpText || '').matchAll(/<group\s+name\s*=\s*"([^"]+)"[^>]*?\bpos\s*=\s*"\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)/gi)) {
+      const k = key(m[1]); if (!okGroup[k]) continue;
+      const x = +m[2], z = +m[4];
+      if (vals.length && tierAt && !vals.includes(tierAt(x, z))) continue;
+      pts.push({ x, z, g: okGroup[k] }); perGroup[okGroup[k]] = (perGroup[okGroup[k]] || 0) + 1;
+    }
+    return { groups: Object.keys(okGroup).length, points: pts, perGroup, why: !uses.length ? 'no tiene ninguna zona (usage)' : !Object.keys(okGroup).length ? 'ningún edificio acepta esa zona + categoría' + (tags.length ? ' + tag' : '') : !pts.length ? 'ningún edificio de esas zonas está en los tiers que tiene' : '' };
+  }
+
+  window.DIAG = { protoGroups, whereSpawns, initGear, initGearApply, analyzeMission, analyzeLog, missionFiles, loadOrder, typeRemovalFix, typeSpawnFix, typeNominalZeroFix, xmlErr, protoSummary, spawnRisk, applyRiskFix, missionSpawnIssues, lineDiff, protoCaps, eventLootIssues, eventLootFix, eventBlock, typeFromBlock, jsonCheck, analyzeAdm, loadoutCheck, typesMap, compareVanilla, findItem, vehicleEventCheck, howFor, AREA_USAGES, BUILDING_USAGES };
 })();

@@ -447,3 +447,92 @@ else {
   });
 }
 app.on('window-all-closed', () => app.quit());
+
+// ---------- 2.7: herramientas de mods (PBO y firmas) ----------
+const mtBak = () => path.join(app.getPath('documents'), 'DayZ Types Studio', 'respaldos_pbo', new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16));
+function mtRun(cmd, args) {
+  const { Worker } = require('worker_threads');
+  return new Promise(res => {
+    const w = new Worker(path.join(__dirname, 'mtworker.js'), { workerData: { cmd, args } });
+    w.once('message', m => res(m)); w.once('error', e => res({ ok: false, error: e.message }));
+  });
+}
+ipcMain.handle('mt', async (e, cmd, args = {}) => {
+  if (!['summary', 'prefix', 'pack', 'add', 'sign', 'verify', 'keys'].includes(cmd)) return { ok: false, error: 'Comando inválido' };
+  if (['pack', 'add', 'sign'].includes(cmd)) args = Object.assign({}, args, { bakDir: mtBak() });
+  const m = await mtRun(cmd, args);
+  return m.ok ? Object.assign({ ok: true }, m.r) : m;
+});
+ipcMain.handle('mt-pick', async (e, kind, def) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const o = {
+    folder: { title: 'Elige la carpeta (sin empaquetar)', properties: ['openDirectory'] },
+    pbo: { title: 'Elige el PBO', properties: ['openFile'], filters: [{ name: 'PBO', extensions: ['pbo'] }] },
+    key: { title: 'Elige tu clave privada (.biprivatekey)', properties: ['openFile'], filters: [{ name: 'Clave privada', extensions: ['biprivatekey'] }] },
+    dir: { title: 'Elige la carpeta donde guardar las claves', properties: ['openDirectory', 'createDirectory'] }
+  }[kind];
+  if (kind === 'save') {
+    const r = await dialog.showSaveDialog(win, { title: 'Guardar el PBO como…', defaultPath: def || 'mod.pbo', filters: [{ name: 'PBO', extensions: ['pbo'] }] });
+    return r.canceled ? null : r.filePath;
+  }
+  if (!o) return null;
+  if (def) o.defaultPath = def;
+  const r = await dialog.showOpenDialog(win, o);
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+});
+ipcMain.handle('open-path', async (e, p) => { if (typeof p === 'string' && fs.existsSync(p)) shell.showItemInFolder(p); return true; });
+
+// ---------- 2.7: actualización automática (releases de GitHub) ----------
+const UPD_API = 'https://api.github.com/repos/bigiotec01/Dayz-Types-Studio/releases/latest';
+const verNum = v => String(v || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+const newer = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+ipcMain.handle('upd-check', async () => {
+  try {
+    const { net } = require('electron');
+    const r = await net.fetch(UPD_API, { headers: { 'User-Agent': 'DayZTypesStudio', Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return { ok: false, error: 'GitHub respondió ' + r.status };
+    const j = await r.json(), asset = (j.assets || []).find(a => /Setup.*\.exe$/i.test(a.name));
+    return { ok: true, current: app.getVersion(), latest: String(j.tag_name || '').replace(/^v/i, ''), newer: newer(j.tag_name, app.getVersion()), notes: String(j.body || '').slice(0, 4000), url: asset ? asset.browser_download_url : null, size: asset ? asset.size : 0, name: asset ? asset.name : '', page: j.html_url };
+  } catch (e) { return { ok: false, error: 'Sin conexión con GitHub: ' + e.message }; }
+});
+ipcMain.handle('upd-install', async (e, url, name) => {
+  if (!/^https:\/\/github\.com\/bigiotec01\/Dayz-Types-Studio\/releases\/download\//i.test(String(url)) || !/^DayZTypesStudio-Setup-[\d.]+\.exe$/i.test(String(name))) return { ok: false, error: 'Enlace de actualización inválido.' };
+  const { net } = require('electron');
+  const out = path.join(app.getPath('temp'), name);
+  try {
+    const r = await net.fetch(url, { headers: { 'User-Agent': 'DayZTypesStudio' } });
+    if (!r.ok) return { ok: false, error: 'No se pudo bajar: ' + r.status };
+    const total = +r.headers.get('content-length') || 0, reader = r.body.getReader(), fd = fs.openSync(out, 'w'); let got = 0, last = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; fs.writeSync(fd, Buffer.from(value)); got += value.length; if (Date.now() - last > 300) { last = Date.now(); e.sender.send('upd-progress', { got, total }); } }
+    fs.closeSync(fd);
+    if (total && fs.statSync(out).size !== total) return { ok: false, error: 'La descarga quedó incompleta. Intenta otra vez.' };
+    // corre el instalador en modo silencioso (pide permiso de Windows), y este se encarga de abrir la app nueva
+    require('child_process').spawn(out, ['/S'], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 800);
+    return { ok: true };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+
+// ---------- 2.7: respaldo diario automático y archivos grandes de la misión ----------
+ipcMain.handle('snap-daily', wrap(async e => {
+  let last = 0;
+  try { for (const id of fs.readdirSync(snapBase()).filter(x => SNAP_ID.test(x))) { try { const m = snapMeta(id); if (m.daily && m.date > last) last = m.date; } catch (_) { } } } catch (_) { }
+  if (Date.now() - last < 22 * 3600e3) return { ok: true, skipped: true, last };
+  const cfg = srvWithPass();
+  if (!cfg.host || !cfg.missionPath) return { ok: true, skipped: true, noServer: true };
+  const S = newSnap({ name: 'Respaldo diario', kind: 'full', source: 'servidor', auto: true, daily: true });
+  try {
+    const r = await FTP.pullAll(cfg, S.files, () => { });
+    S.save({ files: r.hashes, bytes: r.bytes, from: cfg.missionPath, skipped: r.skipped });
+    pruneAuto();
+    return { ok: true, id: S.id, count: r.count, bytes: r.bytes };
+  } catch (err) { fs.rmSync(S.dir, { recursive: true, force: true }); throw err; }
+}));
+const mgpCache = path.join(app.getPath('userData'), 'mapgrouppos-cache.json');
+ipcMain.handle('srv-mapgrouppos', wrap(async () => {
+  const cfg = srvWithPass();
+  try { const c = JSON.parse(fs.readFileSync(mgpCache, 'utf8')); if (c.mission === cfg.missionPath && Date.now() - c.date < 7 * 864e5) return { ok: true, found: true, text: c.text, cached: true }; } catch (_) { }
+  const r = await FTP.getMissionFile(cfg, 'mapgrouppos.xml');
+  if (r.found) try { fs.writeFileSync(mgpCache, JSON.stringify({ mission: cfg.missionPath, date: Date.now(), text: r.text })); } catch (_) { }
+  return Object.assign({ ok: true }, r);
+}));
