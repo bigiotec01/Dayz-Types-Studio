@@ -268,3 +268,29 @@ input.err{border-color:var(--bad)}
 .hupd{background:#1e3a55;border:1px solid #5aa9e6;border-radius:10px;padding:10px 14px;margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .hupd button{margin-left:auto}
 .hupd[hidden]{display:none}
+/* 2.8: Inicio limpio */
+body.onhome .hdr-right{display:none}
+.langsel{margin-left:auto;margin-right:8px;font-size:12.5px;padding:4px 6px}
+.home{max-width:1040px;margin:0 auto}
+.hhero{text-align:center;padding:26px 0 8px}
+.hhero h1{font-size:26px;font-weight:650;margin:0 0 16px;letter-spacing:-.2px}
+.hhero .hsearch{max-width:680px;margin:0 auto;text-align:left}
+.hhero .hsearch input{font-size:15.5px;padding:14px 16px;border-radius:12px}
+.hchips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0 4px}
+.hchip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer;color:inherit}
+.hchip.ok{border-color:#3f6b3f}
+.hchip.warn{border-color:#8a6d1f;color:#f0d27a}
+.hchip.bad{border-color:#8a2f2f;color:#ff9a9a}
+.hchip.none{opacity:.8}
+.htabs{display:flex;gap:6px;justify-content:center;margin:22px 0 14px;flex-wrap:wrap}
+.htabs button{border:1px solid var(--line);background:transparent;border-radius:999px;padding:8px 16px;font-size:14px;cursor:pointer;color:inherit}
+.htabs button.on{background:var(--acc,#7fb53a);border-color:var(--acc,#7fb53a);color:#0d1208;font-weight:600}
+.hgroup{grid-template-columns:repeat(auto-fill,minmax(225px,1fr))}
+.hgroup .homecard{padding:18px;min-height:118px}
+.hgroup .homecard b{font-size:15.5px}
+.hhistbox{margin:22px 0 8px;border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:var(--panel)}
+.hhistbox summary{cursor:pointer;font-size:13.5px}
+.hhistbox[hidden]{display:none}
+.homefoot{display:flex;justify-content:center;gap:6px;align-items:center;margin:14px 0 30px;flex-wrap:wrap}
+.linkbtn{background:none;border:0;color:var(--acc,#7fb53a);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+.hgroup[hidden]{display:none}

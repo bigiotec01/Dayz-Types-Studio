@@ -4,6 +4,7 @@
   const D = window.DZData, X = window.DZXml, P = window.DZParsers;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const tt = s => (window.I18N ? I18N.t(s) : s), LOC = () => (window.I18N ? I18N.locale() : 'es');
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const key = n => String(n).toLowerCase();
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -109,6 +110,7 @@
   // ---------- tabs ----------
   $$('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   function showTab(t) {
+    document.body.classList.toggle('onhome', t === 'home');
     $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
     $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
     ({ home: renderHome, import: renderSummary, types: renderTypes, spawn: renderSpawn, events: renderEvents, persist: renderPersist, export: renderExport, server: renderServer })[t]();
@@ -227,7 +229,7 @@
     save(); renderSummary(); toast(`Sugerencias aplicadas a ${n} items nuevos`);
   };
   $('#btnClear').onclick = () => {
-    if (!confirm('¿Borrar todo el proyecto?')) return;
+    if (!confirm(tt('¿Borrar todo el proyecto?'))) return;
     const jn = S.jobName; S = blank(); S.jobName = jn; selType = selSpawn = selEvent = null; checked.clear(); $('#log').textContent = '';
     save(); renderSummary(); $('#mapSel').value = S.map;
   };
@@ -433,7 +435,7 @@
       i >= 0 ? t.value.splice(i, 1) : t.value.push(tier);
       t.value.sort(); refresh(); renderTypeEditor();
     };
-    $('#eKind').onchange = e => { it.kind = e.target.value; it.kindManual = true; if (confirm('¿Aplicar sugerencias para este tipo?')) { applySuggest(it); it.edited = false; } save(); renderTypes(); };
+    $('#eKind').onchange = e => { it.kind = e.target.value; it.kindManual = true; if (confirm(tt('¿Aplicar sugerencias para este tipo?'))) { applySuggest(it); it.edited = false; } save(); renderTypes(); };
     $('#eSuggest').onclick = () => { applySuggest(it); save(); renderTypes(); toast('Valores sugeridos aplicados'); };
     $('#eDup').onclick = async () => {
       const nm = await promptName('Duplicar item', 'Nuevo classname (ej. AR15_Tan):', it.name + '_2', v => S.items[key(v)] ? 'Ese classname ya existe' : null);
@@ -464,7 +466,7 @@
   };
   $('#btnBulkSuggest').onclick = () => { for (const k of checked) if (S.items[k]) applySuggest(S.items[k]); save(); renderTypes(); toast('Sugerencias aplicadas'); };
   $('#btnBulkDelete').onclick = () => {
-    if (!checked.size || !confirm(`¿Quitar ${checked.size} items del proyecto?`)) return;
+    if (!checked.size || !confirm(tt(`¿Quitar ${checked.size} items del proyecto?`))) return;
     for (const k of checked) delete S.items[k];
     checked.clear(); save(); renderTypes();
   };
@@ -545,7 +547,7 @@
     $('#spDmin').oninput = e => { s.damageMin = +e.target.value; refresh(); };
     $('#spDmax').oninput = e => { s.damageMax = +e.target.value; refresh(); };
     $('#spHoard').onchange = e => { s.hoarder = e.target.checked; refresh(); };
-    $('#spRe').onclick = () => { if (confirm('¿Reemplazar con sugerencias?')) { it.spawn = D.suggestSpawnable(it, S.items); save(); renderSpawnEditor(); } };
+    $('#spRe').onclick = () => { if (confirm(tt('¿Reemplazar con sugerencias?'))) { it.spawn = D.suggestSpawnable(it, S.items); save(); renderSpawnEditor(); } };
     $('#spDel').onclick = () => { it.spawn = null; save(); renderSpawn(); };
     $$('[data-add]', el).forEach(b => b.onclick = () => { s[b.dataset.add].push({ chance: 0.5, items: [{ name: '', chance: 1 }] }); save(); renderSpawnEditor(); });
     el.oninput = e => {
@@ -679,10 +681,10 @@
     };
     $('#evPaste').onpaste = e => setTimeout(() => $('#evPasteBtn').click(), 0);
     $('#evAddPos').onclick = () => { pos.push({ x: 7500, z: 7500, a: 0 }); sv(); renderEvents(); };
-    $('#evClrPos').onclick = () => { if (confirm('¿Borrar todas las posiciones?')) { pos.length = 0; sv(); renderEvents(); } };
+    $('#evClrPos').onclick = () => { if (confirm(tt('¿Borrar todas las posiciones?'))) { pos.length = 0; sv(); renderEvents(); } };
     const svg = $('svg[data-map]', el);
     if (svg) svg.onclick = e2 => { const p = svgCoord(svg, e2); pos.push({ x: p.x, z: p.z, a: 0 }); sv(); renderEvents(); };
-    $('#evDel').onclick = () => { if (!confirm('¿Borrar evento?')) return; S.events = S.events.filter(e => e !== ev); delete S.positions[ev.name]; selEvent = null; sv(); renderEvents(); };
+    $('#evDel').onclick = () => { if (!confirm(tt('¿Borrar evento?'))) return; S.events = S.events.filter(e => e !== ev); delete S.positions[ev.name]; selEvent = null; sv(); renderEvents(); };
     $('#evRen').onclick = async () => {
       const nm = await promptName('Renombrar evento', 'Nuevo nombre:', ev.name, v => v !== ev.name && S.events.some(e => e.name === v) ? 'Ya existe un evento con ese nombre' : null);
       if (!nm || nm === ev.name) return;
@@ -1021,7 +1023,7 @@
   // ---------- Asistente: vehículo completo ----------
   async function openVehicleWizard(preselect) {
     const vehicles = itemsArr().filter(i => i.kind === 'vehicle');
-    if (!vehicles.length) return info('Asistente de vehículos', '<p>No hay vehículos en el proyecto. Importa el PBO del vehículo en la pestaña <b>1. Importar</b>.</p><p class="muted">Si importaste uno y no sale aquí, ábrelo en <b>Types</b> y cambia su tipo a <b>Vehículo</b>.</p>');
+    if (!vehicles.length) return info('Asistente de vehículos', '<p>No hay vehículos en el proyecto. Importa el PBO del vehículo en la pestaña <b>Importar</b>.</p><p class="muted">Si importaste uno y no sale aquí, ábrelo en <b>Types</b> y cambia su tipo a <b>Vehículo</b>.</p>');
     const c = ctx();
     const pre = new Set((preselect || vehicles.filter(v => v.isNew && !c.eventChildren.has(key(v.name))).map(v => v.name)).map(key));
     if (!pre.size) vehicles.forEach(v => pre.add(key(v.name)));
@@ -1332,7 +1334,7 @@
         const np = (S.positions[e.name] || []).length;
         if (e.active && e.position === 'fixed' && !np) warns.push(`<b>${esc(e.name)}</b> no tiene posiciones: no va a aparecer (agrégalas en Eventos).`);
         else if (np && e.nominal > np) warns.push(`<b>${esc(e.name)}</b>: nominal ${esc(e.nominal)} pero ${np} posición(es); saldrán máximo ${np}.`);
-        if (!e.children.some(c => c.type)) warns.push(`<b>${esc(e.name)}</b> no tiene ningún modelo en <i>Children</i>: no va a salir nada. Agrégale el vehículo en 4. Eventos.`);
+        if (!e.children.some(c => c.type)) warns.push(`<b>${esc(e.name)}</b> no tiene ningún modelo en <i>Children</i>: no va a salir nada. Agrégale el vehículo en Eventos.`);
         if (!/^(Vehicle|Static|Item|Loot|Animal|Infected|Ambient|Trajectory)/.test(e.name)) warns.push(`<b>${esc(e.name)}</b>: el nombre debería empezar con <b>Vehicle</b> (ej. Vehicle${esc(e.name)}). DayZ reconoce el tipo de evento por cómo empieza el nombre.`);
       }
       if ((Object.keys(posMap).length || spRemoved) && spBase != null) {
@@ -1457,7 +1459,7 @@
   $('#projFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const o = JSON.parse(await f.text()); const jn = S.jobName; S = Object.assign(blank(), o); S.jobName = jn; $('#mapSel').value = S.map; save(); showTab('import'); toast('Proyecto cargado'); }
-    catch (err) { alert('Archivo de proyecto inválido'); }
+    catch (err) { alert(tt('Archivo de proyecto inválido')); }
     e.target.value = '';
   };
   $('#mapSel').onchange = e => { S.map = e.target.value; save(); const a = $('#tabs button.active'); showTab(a.dataset.tab); };
@@ -1570,7 +1572,7 @@
     }
     if (src === 'srv') {
       const r = await withBusy('Bajando tu misión del servidor…', () => window.dzapi.srvPull());
-      if (!r.ok) { await info('No pude bajar la misión', `<p>${esc(r.error)}</p><p class="muted small">Revisa los datos en la pestaña 7. Servidor.</p>`); return null; }
+      if (!r.ok) { await info('No pude bajar la misión', `<p>${esc(r.error)}</p><p class="muted small">Revisa los datos en la pestaña Servidor.</p>`); return null; }
       toast(`Bajé ${r.pulled} archivos del servidor`);
       noteMission(r);
       return r;
@@ -2016,13 +2018,13 @@
     const posTxt = e => {
       if (!usesPos(e) && !(P[key(e.name)] || []).length) return '<span class="pos">—</span>';
       const n = pos[key(e.name)] || 0, x = E[key(e.name)];
-      const lbl = !n ? '⚠ sin lugares' : `📍 ${n} lugar${n === 1 ? '' : 'es'} de spawn`;
+      const lbl = !n ? '⚠ sin lugares' : (n === 1 ? '📍 1 lugar de spawn' : `📍 ${n} lugares de spawn`);
       return `<button class="pos posbtn ${!n ? 'bad' : ''}" data-posopen title="Ver, agregar o quitar ubicaciones">${lbl} ▾</button>`;
     };
     const posPanel = e => {
       const k = key(e.name), L = P[k] || [], b0 = new Set(P0[k] || []);
       const sr = E[k].safe || 0;
-      const close = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < sr) close.push(`${i + 1} y ${j + 1} (${Math.round(Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z))} m)`);
+      const close = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < sr) close.push(`${i + 1}–${j + 1} (${Math.round(Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z))} m)`);
       const closeHtml = close.length ? `<div class="evhelp bad" style="margin-top:4px">⚠ Este evento tiene <b>saferadius ${sr} m</b>: no saca dos vehículos a menos de ${sr} m uno del otro. Están muy cerca: ${close.slice(0, 6).join(', ')}${close.length > 6 ? '…' : ''}. Solo saldrá uno de cada grupo cercano, salvo que bajes la separación en <b>más</b> (por ejemplo a 50).</div>` : '';
       return `<div class="evpos">
         ${isCh ? `<div class="evmap" title="Toca el mapa para agregar una ubicación">${mapSvg({ points: L.map(p => ({ x: p.x, z: p.z, sel: !b0.has(p) })) })}</div>` : ''}
@@ -2294,7 +2296,7 @@
 
   // ---------- 2.3: Fotos de mi misión (volver atrás) ----------
   const fmtMB = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
-  const fmtDate = t => new Date(t).toLocaleString('es', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const fmtDate = t => new Date(t).toLocaleString(LOC(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   async function openSnapshots() {
     if (!(window.dzapi && window.dzapi.snapList)) return info('Fotos de mi misión', '<p>Esto funciona en la app de escritorio.</p>');
     for (;;) {
@@ -2317,7 +2319,7 @@
         <p class="muted small">📸 tus fotos · ⬆️ automáticas antes de cada subida · 🛟 automáticas antes de volver (se guardan las últimas 30 automáticas). Están en Documentos\\DayZ Types Studio\\fotos.</p><div id="mErr" class="merr"></div>`, {
         wide: true, okText: 'Cerrar', noCancel: true,
         onOpen: body => {
-          $('#snName', body).value = 'Foto del ' + new Date().toLocaleDateString('es', { day: 'numeric', month: 'long' });
+          $('#snName', body).value = 'Foto del ' + new Date().toLocaleDateString(LOC(), { day: 'numeric', month: 'long' });
           body.onclick = e => {
             const t = e.target.closest('button'); if (!t) return;
             const row = t.closest('[data-snap]');
@@ -2481,7 +2483,7 @@
     DG.res = DIAG.analyzeMission(mis, { known: n => !!S.items[key(n)] || VANILLA_OK.has(key(n)) });
     return { mis, files: DG.res.files, order: DG.res.order };
   }
-  const nf = n => (+n || 0).toLocaleString('es');
+  const nf = n => (+n || 0).toLocaleString(LOC());
   const table = (head, rows) => `<div class="tblw"><table class="tbl"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 
   // 🔍 buscar un item en toda la misión
@@ -2711,7 +2713,7 @@
       await loadSrv();
       if (!srvReady() || !srv.logsPath) { st.textContent = '⏱️ Falta configurar el servidor y la carpeta de logs.'; return; }
       const L = await window.dzapi.srvLogs();
-      if (!L.ok) { st.textContent = `⏱️ ${new Date().toLocaleTimeString('es')}: no pude leer los logs (${L.error}). Lo intento otra vez en 5 min.`; return; }
+      if (!L.ok) { st.textContent = `⏱️ ${new Date().toLocaleTimeString(LOC())}: no pude leer los logs (${L.error}). Lo intento otra vez en 5 min.`; return; }
       const rpt = L.files.find(f => /\.rpt$/i.test(f.name)), crash = L.files.find(f => /^crash.*\.log$/i.test(f.name));
       const first = WATCH.seen === null, news = [];
       if (!first && rpt && WATCH.rpt && rpt.name !== WATCH.rpt) news.push('🔄 El servidor se reinició (hay un log nuevo).'); // los errores que ya conocías no se vuelven a avisar
@@ -2732,7 +2734,7 @@
       }
       if (WATCH.seen === null) WATCH.seen = new Set();
       if (news.length) { toast(news.join(' · ')); news.slice(0, 4).forEach(n => { try { new Notification('DayZ Types Studio', { body: n }); } catch (_) { } }); }
-      st.textContent = `⏱️ Última revisión: ${new Date().toLocaleTimeString('es')} · ${rpt ? rpt.name : 'sin .RPT'} · ${errs} error(es) en el log${first ? ' (desde ahora te aviso solo de lo nuevo)' : news.length ? ` · ${news.length} aviso(s) nuevo(s)` : ' · nada nuevo'}`;
+      st.textContent = `⏱️ Última revisión: ${new Date().toLocaleTimeString(LOC())} · ${rpt ? rpt.name : 'sin .RPT'} · ${errs} error(es) en el log${first ? ' (desde ahora te aviso solo de lo nuevo)' : news.length ? ` · ${news.length} aviso(s) nuevo(s)` : ' · nada nuevo'}`;
     } catch (e) { st.textContent = '⏱️ Error al vigilar: ' + (e.message || e); }
     finally { WATCH.busy = false; }
   }
@@ -3116,7 +3118,7 @@
   async function preRestartCheck() {
     if (!hasSrvApi()) return info('Revisión', '<p>Esto funciona en la app de escritorio.</p>');
     await loadSrv();
-    if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos de tu servidor en la pestaña <b>7. Servidor</b> y toca <b>Guardar y probar</b>.</p>'); }
+    if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos de tu servidor en la pestaña <b>Servidor</b> y toca <b>Guardar y probar</b>.</p>'); }
     const R = [];
     const mis = await withBusy('1/4 · Bajando y revisando tu misión…', () => window.dzapi.srvPull());
     if (!mis || !mis.ok) return info('No pude bajar la misión', `<p>${esc((mis && mis.error) || 'Error')}</p>`);
@@ -3202,8 +3204,8 @@
   async function openConteo(q0) {
     if (!hasSrvApi()) return info('Cuántos hay', '<p>Esto funciona en la app de escritorio.</p>');
     await loadSrv();
-    if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos de tu servidor en la pestaña <b>7. Servidor</b>.</p>'); }
-    if (!srv.logsPath) return info('Falta la carpeta de logs', '<p>En <b>7. Servidor</b> pon la carpeta de logs/profiles (ej. <code>/192.169.89.52_2302/profiles</code>). Ahí deja su lista el mod.</p>');
+    if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos de tu servidor en la pestaña <b>Servidor</b>.</p>'); }
+    if (!srv.logsPath) return info('Falta la carpeta de logs', '<p>En <b>Servidor</b> pon la carpeta de logs/profiles (ej. <code>/192.169.89.52_2302/profiles</code>). Ahí deja su lista el mod.</p>');
     const r = await withBusy('Leyendo el conteo del servidor…', () => window.dzapi.srvConteo());
     if (!r || !r.ok) return info('No pude leer', `<p>${esc((r && r.error) || 'Error')}</p>`);
     const C = r.found ? parseConteo(r.text) : null;
@@ -3381,9 +3383,9 @@
     for (const h of (st.history || []).filter(h => h.date > since).reverse()) for (const a of (h.ann || [])) L.push({ t: a.t, text: a.text, on: true, when: h.date });
     const d = new Date(), fecha = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
     const build = () => {
-      const sec = (t, head) => { const it = L.filter(x => x.on && x.t === t && x.text.trim()); return it.length ? `${head}\n\n${it.map(x => `${ANN_ICON[t]} ${x.text.trim()}`).join('\n\n')}\n\n` : ''; };
+      const sec = (t, head) => { head = tt(head); const it = L.filter(x => x.on && x.t === t && x.text.trim()); return it.length ? `${head}\n\n${it.map(x => `${ANN_ICON[t]} ${x.text.trim()}`).join('\n\n')}\n\n` : ''; };
       const body = sec('nov', '🆕 NOVEDADES') + sec('cam', '🔧 CAMBIOS') + sec('cor', '🛠️ CORRECCIONES') + sec('avi', '⚠️ AVISO IMPORTANTE');
-      return `@everyone\n\n🚀 ACTUALIZACIÓN — ${fecha}\n\n${body}`.trim();
+      return `@everyone\n\n🚀 ${tt('ACTUALIZACIÓN')} — ${fecha}\n\n${body}`.trim();
     };
     const rowH = (x, i) => `<div class="annrow ${x.on ? '' : 'off'}"><input type="checkbox" data-aon="${i}" ${x.on ? 'checked' : ''} title="Incluir"><select data-at="${i}">${Object.entries({ nov: '🔵 Novedad', cam: '🟡 Cambio', cor: '🟢 Corrección', avi: '🔴 Aviso' }).map(([k, v]) => `<option value="${k}" ${x.t === k ? 'selected' : ''}>${v}</option>`).join('')}</select><input data-atx="${i}" value="${esc(x.text)}" placeholder="Nombre: qué cambió"></div>`;
     await modal('📢 Anuncio para Discord', `
@@ -3497,22 +3499,25 @@
     const st = getStatus();
     let snap = null;
     try { if (window.dzapi && window.dzapi.snapList) { const L = await window.dzapi.snapList(); if (L.ok) snap = L.list[0] || null; } } catch (_) { }
-    const tile = (cls, t, v, btn, id) => `<div class="htile ${cls}"><span class="ht">${t}</span><span class="hv">${v}</span>${btn ? `<button data-hp="${id}">${btn}</button>` : ''}</div>`;
-    const m = st.mission, l = st.log, mt = st.missing, old = x => x && Date.now() - x.date > 3 * 864e5;
+    const chip = (cls, label, tip, id) => `<button class="hchip ${cls}" data-hp="${id}" title="${esc(tip)}">${label}</button>`;
+    const m = st.mission, l = st.log, mt = st.missing;
+    const mark = x => x.err ? '⛔' : x.warn ? '⚠️' : '✔';
     P0.innerHTML = [
-      m ? tile(m.err ? 'bad' : m.warn ? 'warn' : 'ok', `🩺 Misión · ${ago(m.date)}`, m.err ? `⛔ ${m.err} error(es)` : m.warn ? `⚠️ ${m.warn} aviso(s)` : '✔ Sin errores', old(m) || m.err || m.warn ? 'Revisar otra vez' : '', 'mis')
-        : tile('none', '🩺 Misión', 'Sin revisar todavía', 'Revisar', 'mis'),
-      l ? tile(l.err ? 'bad' : l.warn ? 'warn' : 'ok', `📜 Último log · ${ago(l.date)}`, l.err ? `⛔ ${l.err} error(es)` : l.warn ? `⚠️ ${l.warn} aviso(s)` : '✔ Sin errores', 'Leer otra vez', 'log')
-        : tile('none', '📜 Log del servidor', 'Sin leer todavía', 'Leer', 'log'),
-      snap ? tile(Date.now() - snap.date > 7 * 864e5 ? 'warn' : 'ok', `🕰️ Última foto · ${ago(snap.date)}`, esc(snap.name), 'Fotos', 'snap')
-        : tile('warn', '🕰️ Fotos de la misión', 'No tienes ninguna', 'Sacar una', 'snap'),
-      tile(WATCH.on ? 'ok' : 'none', '⏱️ Vigilancia', WATCH.on ? 'Prendida' : 'Apagada', WATCH.on ? '' : 'Prender', 'watch'),
-      mt ? tile(mt.count ? 'warn' : 'ok', `🧩 Items sin type · ${ago(mt.date)}`, mt.count ? `${mt.count} sin type` : '✔ Todos tienen', 'Buscar otra vez', 'miss')
-        : tile('none', '🧩 Items sin type', 'Sin buscar todavía', 'Buscar', 'miss'),
+      m ? chip(m.err ? 'bad' : m.warn ? 'warn' : 'ok', `🩺 Misión ${mark(m)}`, `${m.err ? m.err + ' error(es)' : m.warn ? m.warn + ' aviso(s)' : 'Sin errores'} · ${ago(m.date)}. Toca para revisar otra vez.`, 'mis') : chip('none', '🩺 Misión', 'Sin revisar todavía. Toca para revisar.', 'mis'),
+      l ? chip(l.err ? 'bad' : l.warn ? 'warn' : 'ok', `📜 Log ${mark(l)}`, `${l.err ? l.err + ' error(es)' : l.warn ? l.warn + ' aviso(s)' : 'Sin errores'} · ${ago(l.date)}. Toca para leer otra vez.`, 'log') : chip('none', '📜 Log', 'Sin leer todavía. Toca para leer el log del servidor.', 'log'),
+      snap ? chip(Date.now() - snap.date > 7 * 864e5 ? 'warn' : 'ok', `🕰️ Foto ${ago(snap.date)}`, snap.name, 'snap') : chip('warn', '🕰️ Sin fotos', 'No tienes ninguna foto de la misión. Toca para sacar una.', 'snap'),
+      mt ? chip(mt.count ? 'warn' : 'ok', `🧩 ${mt.count ? mt.count + ' sin type' : 'Types ✔'}`, `Items de tus mods sin type · ${ago(mt.date)}`, 'miss') : '',
+      WATCH.on ? chip('ok', '⏱️ Vigilando', 'La vigilancia está prendida.', 'watch') : '',
     ].join('');
     const H = st.history || [];
-    $('#hHist').innerHTML = H.length ? `<div class="hhist"><h3>🕘 Lo último que subiste</h3>${H.slice(0, 6).map((h, i) => `<div class="hrow"><div class="hw">${esc(h.title)}<span>${esc(new Date(h.date).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc((h.files || []).join(', '))}</span></div>${h.undo || h.undoProfile ? `<button data-undo="${i}" title="Vuelve esos archivos a como estaban antes de esta subida">↩️ Deshacer</button>` : ''}</div>`).join('')}</div>` : '';
+    $('#hHistBox').hidden = !H.length; $('#hHist').innerHTML = H.length ? `<div class="hhist">${H.slice(0, 6).map((h, i) => `<div class="hrow"><div class="hw">${esc(h.title)}<span>${esc(new Date(h.date).toLocaleString(LOC(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc((h.files || []).join(', '))}</span></div>${h.undo || h.undoProfile ? `<button data-undo="${i}" title="Vuelve esos archivos a como estaban antes de esta subida">↩️ Deshacer</button>` : ''}</div>`).join('')}</div>` : '';
   }
+  // idioma
+  { const ls = $('#langSel'); if (ls) { ls.value = window.I18N ? I18N.lang : 'es'; ls.onchange = () => window.I18N && I18N.set(ls.value); } if (window.dzapi && window.dzapi.setLang) window.dzapi.setLang(window.I18N ? I18N.lang : 'es'); }
+  const HG_KEY = 'dzts-homegroup';
+  function setHomeGroup(g) { $$('.htabs [data-hg]').forEach(b => b.classList.toggle('on', b.dataset.hg === g)); $$('.hgroup').forEach(d => d.hidden = d.dataset.g !== g); try { localStorage.setItem(HG_KEY, g); } catch (_) { } }
+  $('.htabs').onclick = e => { const b = e.target.closest('[data-hg]'); if (b) setHomeGroup(b.dataset.hg); };
+  try { const g = localStorage.getItem(HG_KEY); if (g && $(`.hgroup[data-g="${g}"]`)) setHomeGroup(g); } catch (_) { }
   $('#hPanel').onclick = e => {
     const b = e.target.closest('[data-hp]'); if (!b) return;
     const k = b.dataset.hp;
@@ -3571,7 +3576,7 @@
   function searchTasks(q) {
     const words = norm(q).split(/\s+/).filter(w => w.length > 1);
     if (!words.length) return [];
-    const res = TASKS.map(t => ({ t, s: words.reduce((a, w) => a + (norm(t[0] + ' ' + t[1]).includes(w) ? 1 : 0), 0) })).filter(x => x.s).sort((a, b) => b.s - a.s).map(x => x.t).slice(0, 6);
+    const res = TASKS.map(t => ({ t, s: words.reduce((a, w) => a + (norm(t[0] + ' ' + t[1] + ' ' + tt(t[0]) + ' ' + tt(t[1])).includes(w) ? 1 : 0), 0) })).filter(x => x.s).sort((a, b) => b.s - a.s).map(x => x.t).slice(0, 6);
     // parece un classname: buscarlo en la misión
     if (/^[A-Za-z][\w]{2,}$/.test(q.trim()) && /[_A-Z0-9]/.test(q.trim().slice(1))) res.unshift([`🔍 Buscar «${q.trim()}» en mi misión`, '', () => toolFind(q.trim())]);
     return res;

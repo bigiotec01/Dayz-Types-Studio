@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('dzapi', {
   onUpdProgress: cb => ipcRenderer.on('upd-progress', (e, p) => cb(p)),
   snapDaily: () => ipcRenderer.invoke('snap-daily'),
   srvMapGroupPos: () => ipcRenderer.invoke('srv-mapgrouppos'),
+  setLang: l => ipcRenderer.invoke('set-lang', l),
   srvLoadouts: () => ipcRenderer.invoke('srv-loadouts'),
   pickJsonFolder: () => ipcRenderer.invoke('pick-json-folder'),
   vanillaTypes: (map) => ipcRenderer.invoke('vanilla-types', map),

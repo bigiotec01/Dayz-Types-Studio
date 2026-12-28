@@ -6,20 +6,21 @@
 <title>DayZ Types Studio</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="onhome">
 <header>
-  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.7</small></div>
+  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.8</small></div>
   <nav id="tabs">
     <button data-tab="home" class="active">🏠 Inicio</button>
-    <button data-tab="import">1. Importar</button>
-    <button data-tab="types" data-adv>2. Types</button>
-    <button data-tab="spawn" data-adv>3. Spawnable</button>
-    <button data-tab="events">4. Eventos</button>
-    <button data-tab="persist" data-adv>5. Persistencia</button>
-    <button data-tab="export">6. Exportar</button>
-    <button data-tab="server">7. Servidor 🩺</button>
+    <button data-tab="import">📦 Importar</button>
+    <button data-tab="types" data-adv>Types</button>
+    <button data-tab="spawn" data-adv>Spawnable</button>
+    <button data-tab="events">🎚️ Eventos</button>
+    <button data-tab="persist" data-adv>Persistencia</button>
+    <button data-tab="export">🚀 Exportar</button>
+    <button data-tab="server">🖥️ Servidor</button>
     <label class="advtoggle" title="Muestra las pestañas para editar a mano types, spawnable y persistencia"><input type="checkbox" id="advMode"> Modo avanzado</label>
   </nav>
+  <select id="langSel" class="langsel" title="Idioma / Language"><option value="es">🇪🇸 Español</option><option value="en">🇺🇸 English</option></select>
   <div class="hdr-right">
     <label class="jobbox" title="Un trabajo es como una carpeta de proyecto (por ejemplo, un mod). No es el nombre de un evento ni de un archivo: lo de un trabajo no se mezcla con otro.">Trabajo
       <select id="jobSel"></select>
@@ -47,44 +48,45 @@
 <section id="tab-home" class="tab active">
   <div class="home">
     <div id="hUpd" class="hupd" hidden></div>
-    <div id="hPanel" class="hpanel"></div>
-    <div class="hsearch"><input id="hSearch" placeholder="🔎 ¿Qué quieres hacer? Escribe: apagar helicrash, más comida, G36, mensajes…" spellcheck="false"><div id="hSearchOut" class="hsearchout"></div></div>
-    <h2 class="hsec">➕ Agregar cosas</h2>
-    <div class="homecards">
-      <button class="homecard" id="hMod"><span class="hi">📦</span><b>Agregar un mod nuevo</b><span>Arrastra los PBO del mod y la app te arma sus types, spawnable y, si es un vehículo, su evento.</span></button>
-      <button class="homecard" id="hGun"><span class="hi">🔫</span><b>Agregar un arma nueva</b><span>Das el PBO, eliges dónde sale, qué tan rara es, el cargador y los accesorios.</span></button>
-      <button class="homecard" id="hVeh"><span class="hi">🚗</span><b>Poner un vehículo en el mapa</b><span>Eliges el vehículo, cuántos quieres y dónde salen.</span></button>
-      <button class="homecard" id="hMissing"><span class="hi">🧩</span><b>Items de mis mods sin type</b><span>Encuentra los items de tus mods que no tienen type y los crea con un clic.</span></button>
+    <div class="hhero">
+      <h1>¿Qué quieres hacer hoy?</h1>
+      <div class="hsearch"><input id="hSearch" placeholder="🔎 Escribe lo que quieres hacer: más comida, apagar helicrash, G36…" spellcheck="false"><div id="hSearchOut" class="hsearchout"></div></div>
+      <div id="hPanel" class="hchips"></div>
     </div>
-    <h2 class="hsec">🎛️ Cambiar mi servidor</h2>
-    <div class="homecards">
-      <button class="homecard" id="hLoot"><span class="hi">⚖️</span><b>Ajustar el loot en grupo</b><span>Más o menos comida, armas, munición… por categoría y zona, con el antes y después.</span></button>
-      <button class="homecard" id="hEv"><span class="hi">🎚️</span><b>Eventos y vehículos</b><span>Prende o apaga eventos, cuántos vehículos hay en el mapa y en qué lugares salen.</span></button>
-      <button class="homecard" id="hGear"><span class="hi">🎒</span><b>Equipo inicial</b><span>Con qué ropa y cosas aparece un jugador nuevo (también el loadout de Expansion).</span></button>
-      <button class="homecard" id="hMsg"><span class="hi">💬</span><b>Mensajes del servidor</b><span>Bienvenida, reglas y avisos de reinicio que ven los jugadores.</span></button>
-      <button class="homecard" id="hZones"><span class="hi">☣️</span><b>Zonas contaminadas</b><span>Míralas en el mapa, muévelas, cambia su tamaño o quítalas.</span></button>
-      <button class="homecard" id="hSeason"><span class="hi">🎄</span><b>Temporada (Navidad / normal)</b><span>Prende o apaga de un golpe los items y eventos de temporada.</span></button>
+    <div class="htabs" role="tablist">
+      <button data-hg="add" class="on">➕ Agregar</button>
+      <button data-hg="change">🎛️ Cambiar</button>
+      <button data-hg="check">🔎 Revisar</button>
+      <button data-hg="tools">🧰 Herramientas</button>
     </div>
-    <h2 class="hsec">🔎 Ver y revisar</h2>
-    <div class="homecards">
-      <button class="homecard" id="hCount"><span class="hi">🔢</span><b>Cuántos hay en el mapa</b><span>Escribe un item (ej. AKM) y te dice cuántos hay sueltos en el mundo ahora, con gráfica por día.</span></button>
-      <button class="homecard" id="hWhere"><span class="hi">🗺️</span><b>¿Dónde sale este item?</b><span>Te pinta en el mapa los edificios donde puede salir y cerca de qué pueblos.</span></button>
-      <button class="homecard" id="hSrv"><span class="hi">🩺</span><b>Revisar mi servidor</b><span>Busca errores en tu misión y en los logs, y te explica qué pasa en español.</span></button>
-      <button class="homecard" id="hPre"><span class="hi">✅</span><b>Revisión antes de reiniciar</b><span>Misión, .json, log y items sin type en un clic, con el visto bueno.</span></button>
+    <div class="homecards hgroup" data-g="add">
+      <button class="homecard" id="hMod"><span class="hi">📦</span><b>Mod nuevo</b><span>Arrastra sus PBO y te arma types, spawnable y eventos.</span></button>
+      <button class="homecard" id="hGun"><span class="hi">🔫</span><b>Arma nueva</b><span>Dónde sale, qué tan rara, cargador y accesorios.</span></button>
+      <button class="homecard" id="hVeh"><span class="hi">🚗</span><b>Vehículo en el mapa</b><span>Cuántos quieres y dónde salen.</span></button>
+      <button class="homecard" id="hMissing"><span class="hi">🧩</span><b>Items sin type</b><span>Encuentra lo de tus mods que no tiene type.</span></button>
     </div>
-    <h2 class="hsec">🛡️ Respaldos, mods y anuncios</h2>
-    <div class="homecards">
-      <button class="homecard" id="hSnap"><span class="hi">🕰️</span><b>Fotos de mi misión</b><span>Copias de tu misión (una automática cada día) para volver atrás cuando quieras.</span></button>
-      <button class="homecard" id="hModTools"><span class="hi">🧰</span><b>Mis mods: PBO y firma</b><span>Mete una carpeta en LZ_Pack, arma un PBO y fírmalo con tu clave.</span></button>
-      <button class="homecard" id="hAnn"><span class="hi">📣</span><b>Anuncio para Discord</b><span>Arma el anuncio de actualización con lo que subiste, listo para copiar.</span></button>
-      <button class="homecard" id="hUpdCheck"><span class="hi">🔄</span><b>Buscar actualización</b><span>Revisa si hay una versión nueva de la app y la instala sola.</span></button>
+    <div class="homecards hgroup" data-g="change" hidden>
+      <button class="homecard" id="hLoot"><span class="hi">⚖️</span><b>Loot en grupo</b><span>Más o menos comida, armas… por zona.</span></button>
+      <button class="homecard" id="hEv"><span class="hi">🎚️</span><b>Eventos y vehículos</b><span>Prender, apagar, cuántos y dónde salen.</span></button>
+      <button class="homecard" id="hGear"><span class="hi">🎒</span><b>Equipo inicial</b><span>Con qué aparece un jugador nuevo.</span></button>
+      <button class="homecard" id="hMsg"><span class="hi">💬</span><b>Mensajes</b><span>Bienvenida y avisos en el chat.</span></button>
+      <button class="homecard" id="hZones"><span class="hi">☣️</span><b>Zonas contaminadas</b><span>Muévelas o cambia su tamaño en el mapa.</span></button>
+      <button class="homecard" id="hSeason"><span class="hi">🎄</span><b>Temporada</b><span>Navidad o normal, de un golpe.</span></button>
     </div>
-    <div id="hHist"></div>
-    <div class="homefoot">
-      <button id="hExport" class="primary">🚀 Exportar lo que hice</button>
-      <span class="muted small">Trabajo actual: <b id="hJob"></b> · <span id="hStats"></span></span>
+    <div class="homecards hgroup" data-g="check" hidden>
+      <button class="homecard" id="hCount"><span class="hi">🔢</span><b>Cuántos hay</b><span>Cuántos de un item hay en el mundo ahora.</span></button>
+      <button class="homecard" id="hWhere"><span class="hi">🗺️</span><b>¿Dónde sale?</b><span>Los edificios donde puede salir un item.</span></button>
+      <button class="homecard" id="hSrv"><span class="hi">🩺</span><b>Revisar mi servidor</b><span>Errores de la misión y los logs, en español.</span></button>
+      <button class="homecard" id="hPre"><span class="hi">✅</span><b>Antes de reiniciar</b><span>Todo revisado en un clic.</span></button>
     </div>
-    <p class="muted small">Para editar a mano types, spawnable y persistencia, marca <b>Modo avanzado</b> arriba.</p>
+    <div class="homecards hgroup" data-g="tools" hidden>
+      <button class="homecard" id="hSnap"><span class="hi">🕰️</span><b>Fotos de la misión</b><span>Copias para volver atrás (una al día sola).</span></button>
+      <button class="homecard" id="hModTools"><span class="hi">🧰</span><b>Mis mods: PBO y firma</b><span>Meter carpetas en un PBO y firmarlo.</span></button>
+      <button class="homecard" id="hAnn"><span class="hi">📣</span><b>Anuncio para Discord</b><span>Lo que subiste, listo para copiar.</span></button>
+      <button class="homecard" id="hUpdCheck"><span class="hi">🔄</span><b>Buscar actualización</b><span>Si hay versión nueva, se instala sola.</span></button>
+    </div>
+    <details id="hHistBox" class="hhistbox"><summary>🕘 Lo último que hiciste</summary><div id="hHist"></div></details>
+    <div class="homefoot muted small">Trabajo: <b id="hJob"></b> · <span id="hStats"></span> · <button id="hExport" class="linkbtn">🚀 Exportar lo que hice</button></div>
   </div>
 </section>
 
@@ -207,7 +209,7 @@
 <section id="tab-export" class="tab">
   <div class="card wizard-card">
     <h2>🚀 Exportar a mi servidor</h2>
-    <p>Si configuraste tu servidor en <b>7. Servidor</b>, la app baja tu misión de tu hosting (Pingperfect, Nitrado, GTX…), te enseña qué cambia y la sube sola. Si no, eliges tu carpeta <code>dayzOffline.chernarusplus</code>. Nada se guarda hasta que tocas <b>Guardar</b>.</p>
+    <p>Si configuraste tu servidor en <b>Servidor</b>, la app baja tu misión de tu hosting (Pingperfect, Nitrado, GTX…), te enseña qué cambia y la sube sola. Si no, eliges tu carpeta <code>dayzOffline.chernarusplus</code>. Nada se guarda hasta que tocas <b>Guardar</b>.</p>
     <button id="btnExportWizard" class="primary big">🚀 Exportar</button>
   </div>
   <details class="card adv"><summary>Opciones avanzadas (exportar a mano)</summary>
@@ -293,6 +295,8 @@
 </div>
 <div id="modal" class="modal" hidden><div class="mbox"><h2 id="mTitle"></h2><div id="mBody"></div><div class="row mfoot"><button id="mCancel">Cancelar</button><button id="mOk" class="primary">Aceptar</button></div></div></div>
 <div id="toast"></div>
+<script src="i18n-en.js"></script>
+<script src="i18n.js"></script>
 <script src="parsers.js"></script>
 <script src="data.js"></script>
 <script src="xml.js"></script>

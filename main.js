@@ -16,7 +16,7 @@ function checkDir(dir) {
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1400, height: 900, minWidth: 1000, minHeight: 650,
-    backgroundColor: '#121513', title: 'DayZ Types Studio',
+    backgroundColor: '#121513', title: T('DayZ Types Studio'),
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true }
   });
@@ -32,7 +32,7 @@ function createWindow() {
 
 ipcMain.handle('save-file', async (e, name, content) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  const r = await dialog.showSaveDialog(win, { defaultPath: name, filters: [{ name: 'Archivos', extensions: [path.extname(name).slice(1) || 'xml'] }] });
+  const r = await dialog.showSaveDialog(win, { defaultPath: name, filters: [{ name: T('Archivos'), extensions: [path.extname(name).slice(1) || 'xml'] }] });
   if (r.canceled || !r.filePath) return { ok: false };
   if (fs.existsSync(r.filePath)) fs.copyFileSync(r.filePath, r.filePath + '.bak');
   fs.writeFileSync(r.filePath, content, 'utf8');
@@ -41,7 +41,7 @@ ipcMain.handle('save-file', async (e, name, content) => {
 
 ipcMain.handle('save-folder', async (e, files) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta db de tu misión', properties: ['openDirectory', 'createDirectory'] });
+  const r = await dialog.showOpenDialog(win, { title: T('Elige la carpeta db de tu misión'), properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return { ok: false };
   const dir = r.filePaths[0];
   try {
@@ -60,7 +60,7 @@ const { readMission } = require('./mission');
 let lastPull = null;
 ipcMain.handle('pick-mission', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  const r = await dialog.showOpenDialog(win, { title: 'Elige tu carpeta dayzOffline.chernarusplus (la misión)', properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win, { title: T('Elige tu carpeta dayzOffline.chernarusplus (la misión)'), properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return { ok: false };
   const dir = r.filePaths[0];
   if (!fs.existsSync(path.join(dir, 'cfgeconomycore.xml'))) return { ok: false, error: 'En esa carpeta no está cfgeconomycore.xml. Elige la carpeta de la misión (dayzOffline.chernarusplus), no la carpeta db.' };
@@ -93,6 +93,10 @@ ipcMain.handle('apply-mission', async (e, dir, writes) => {
 // --- Servidor por SFTP / FTP ---
 const FTP = require('./ftp');
 const { safeStorage } = require('electron');
+// idioma de los cuadros de Windows (elegir carpeta, guardar…): lo manda la ventana
+let LANG = 'es'; let EN = {}; try { EN = require('./app/i18n-en.js'); } catch (_) { }
+const T = s => (LANG === 'en' && EN[s]) || s;
+ipcMain.handle('set-lang', (e, l) => { LANG = l === 'en' ? 'en' : 'es'; return true; });
 const cfgPath = () => path.join(app.getPath('userData'), 'servidor.json');
 let memPass = null;
 function loadSrv() { try { return JSON.parse(fs.readFileSync(cfgPath(), 'utf8')); } catch (_) { return {}; } }
@@ -207,7 +211,7 @@ ipcMain.handle('snap-create', wrap(async (e, src, name) => {
   let pickDir = null;
   if (src === 'pc') {
     const win = BrowserWindow.fromWebContents(e.sender);
-    const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta de tu misión (dayzOffline.chernarusplus)', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: T('Elige la carpeta de tu misión (dayzOffline.chernarusplus)'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false };
     pickDir = r.filePaths[0];
     if (!fs.existsSync(path.join(pickDir, 'cfgeconomycore.xml'))) throw new Error('En esa carpeta no está cfgeconomycore.xml. Elige la carpeta de la misión.');
@@ -235,7 +239,7 @@ ipcMain.handle('snap-plan', wrap(async (e, id, target) => {
   let cur, dir = null, safety = null;
   if (target === 'pc') {
     const win = BrowserWindow.fromWebContents(e.sender);
-    const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta de la misión donde quieres volver a la foto', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: T('Elige la carpeta de la misión donde quieres volver a la foto'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false };
     dir = r.filePaths[0];
     if (!fs.existsSync(path.join(dir, 'cfgeconomycore.xml'))) throw new Error('En esa carpeta no está cfgeconomycore.xml. Elige la carpeta de la misión.');
@@ -322,7 +326,7 @@ ipcMain.handle('srv-install-conteo', wrap(async () => {
 ipcMain.handle('srv-loadouts', wrap(async () => { const cfg = srvWithPass(); if (!cfg.logsPath) throw new Error('Falta la carpeta de logs/profiles en el servidor.'); return Object.assign({ ok: true }, await FTP.getProfileJson(cfg, 'ExpansionMod/Loadouts')); }));
 ipcMain.handle('pick-json-folder', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta Loadouts de Expansion (profiles\\ExpansionMod\\Loadouts)', properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win, { title: T('Elige la carpeta Loadouts de Expansion (profiles\\ExpansionMod\\Loadouts)'), properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return { ok: false };
   const files = {};
   for (const f of fs.readdirSync(r.filePaths[0]).filter(n => /\.json$/i.test(n)).slice(0, 300)) { const p = path.join(r.filePaths[0], f); if (fs.statSync(p).size < 4 * 1024 * 1024) files[f] = fs.readFileSync(p, 'utf8'); }
@@ -341,7 +345,7 @@ async function pboConfigs(file) {
 ipcMain.handle('scan-mods', async (e) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
-    const r = await dialog.showOpenDialog(win, { title: 'Elige la carpeta de tus mods (ej. @LatinosZ) — se leen todos sus PBO', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: T('Elige la carpeta de tus mods (ej. @LatinosZ) — se leen todos sus PBO'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return { ok: false };
     const root = r.filePaths[0], pbos = [], stack = [[root, 0]];
     while (stack.length && pbos.length < 400) {
@@ -385,7 +389,7 @@ ipcMain.handle('vanilla-types', async (e, map) => { try {
 } catch (err) { return { ok: false, error: /^No pude|^Lo que/.test(err.message) ? err.message : 'No pude conectar con GitHub (' + err.message + ').' }; } });
 ipcMain.handle('pick-log', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
-  const r = await dialog.showOpenDialog(win, { title: 'Elige tus logs del servidor (.RPT, script.log, LBmaster… puedes elegir varios)', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Logs', extensions: ['rpt', 'RPT', 'adm', 'ADM', 'log', 'txt'] }] });
+  const r = await dialog.showOpenDialog(win, { title: T('Elige tus logs del servidor (.RPT, script.log, LBmaster… puedes elegir varios)'), properties: ['openFile', 'multiSelections'], filters: [{ name: T('Logs'), extensions: ['rpt', 'RPT', 'adm', 'ADM', 'log', 'txt'] }] });
   if (r.canceled || !r.filePaths.length) return { ok: false };
   // máximo 24 MB en total, repartido entre los archivos (se lee la última parte de cada uno)
   const paths = r.filePaths.slice(0, 8), per = Math.floor(24 * 1024 * 1024 / paths.length);
@@ -466,13 +470,13 @@ ipcMain.handle('mt', async (e, cmd, args = {}) => {
 ipcMain.handle('mt-pick', async (e, kind, def) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const o = {
-    folder: { title: 'Elige la carpeta (sin empaquetar)', properties: ['openDirectory'] },
-    pbo: { title: 'Elige el PBO', properties: ['openFile'], filters: [{ name: 'PBO', extensions: ['pbo'] }] },
-    key: { title: 'Elige tu clave privada (.biprivatekey)', properties: ['openFile'], filters: [{ name: 'Clave privada', extensions: ['biprivatekey'] }] },
-    dir: { title: 'Elige la carpeta donde guardar las claves', properties: ['openDirectory', 'createDirectory'] }
+    folder: { title: T('Elige la carpeta (sin empaquetar)'), properties: ['openDirectory'] },
+    pbo: { title: T('Elige el PBO'), properties: ['openFile'], filters: [{ name: 'PBO', extensions: ['pbo'] }] },
+    key: { title: T('Elige tu clave privada (.biprivatekey)'), properties: ['openFile'], filters: [{ name: T('Clave privada'), extensions: ['biprivatekey'] }] },
+    dir: { title: T('Elige la carpeta donde guardar las claves'), properties: ['openDirectory', 'createDirectory'] }
   }[kind];
   if (kind === 'save') {
-    const r = await dialog.showSaveDialog(win, { title: 'Guardar el PBO como…', defaultPath: def || 'mod.pbo', filters: [{ name: 'PBO', extensions: ['pbo'] }] });
+    const r = await dialog.showSaveDialog(win, { title: T('Guardar el PBO como…'), defaultPath: def || 'mod.pbo', filters: [{ name: 'PBO', extensions: ['pbo'] }] });
     return r.canceled ? null : r.filePath;
   }
   if (!o) return null;
