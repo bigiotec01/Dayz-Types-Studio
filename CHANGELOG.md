@@ -1,5 +1,11 @@
 # Cambios
 
+## 2.9.1
+
+- Arreglo: la actualización automática daba error al abrir el instalador ("spawn … EACCES"). Ahora lo abre pidiendo el permiso de Windows como debe ser.
+- Arreglo: si el instalador de la versión nueva todavía se está armando en GitHub, ya no dice "estás al día": te dice que pruebes en unos minutos.
+- Fix: auto-update no longer fails when opening the installer, and it tells you when the new installer is still being built.
+
 ## 2.9.0
 
 - **🔧 Piezas de los vehículos** (Inicio → Cambiar): escoges un carro o todos, y con barritas dices qué tan seguido salen con 🔋 batería, ⚡ bujía, 💧 radiador, 🛞 llantas, 💡 focos, 🚪 puertas, capó y maletero, y con cuánto daño. Solo cambia lo que toques, con respaldo y Deshacer.

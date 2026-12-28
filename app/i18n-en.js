@@ -1,5 +1,6 @@
 // Diccionario español → inglés (lo genera build_i18n.py; "{}" = parte que cambia)
 const I18N_EN = {
+"Windows no dejó abrir el instalador (¿le dijiste que No al permiso?). Te abrí la carpeta: ábrelo tú con doble clic: {}": "Windows didn't let the installer open (did you say No to the permission?). I opened the folder for you: open it yourself with a double-click: {}",
 "Se está preparando": "Being prepared",
 "La versión": "Version",
 "ya está publicada, pero GitHub todavía está armando el instalador (tarda unos 10 minutos). Prueba otra vez en un rato.": "is already published, but GitHub is still building the installer (it takes about 10 minutes). Try again in a bit.",

@@ -511,7 +511,14 @@ ipcMain.handle('upd-install', async (e, url, name) => {
     fs.closeSync(fd);
     if (total && fs.statSync(out).size !== total) return { ok: false, error: 'La descarga quedó incompleta. Intenta otra vez.' };
     // corre el instalador en modo silencioso (pide permiso de Windows), y este se encarga de abrir la app nueva
-    require('child_process').spawn(out, ['/S'], { detached: true, stdio: 'ignore' }).unref();
+    // el instalador pide permiso de administrador: hay que abrirlo con Start-Process -Verb RunAs (spawn directo da EACCES)
+    const ok = await new Promise(res => {
+      const ps = require('child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
+        `Start-Process -FilePath '${out.replace(/'/g, "''")}' -ArgumentList '/S' -Verb RunAs`], { windowsHide: true, stdio: 'ignore' });
+      ps.on('error', () => res(false));
+      ps.on('exit', code => res(code === 0));
+    });
+    if (!ok) { shell.showItemInFolder(out); return { ok: false, error: 'Windows no dejó abrir el instalador (¿le dijiste que No al permiso?). Te abrí la carpeta: ábrelo tú con doble clic: ' + out }; }
     setTimeout(() => app.quit(), 800);
     return { ok: true };
   } catch (err) { return { ok: false, error: err.message }; }
