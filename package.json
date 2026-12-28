@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
-    "dist": "electron-builder --win nsis portable --x64 --publish never"
+    "dist": "electron-builder --win dir --x64 --publish never && cd build && makensis -DVERSION=$npm_package_version local-installer.nsi"
   },
   "keywords": [
     "dayz",

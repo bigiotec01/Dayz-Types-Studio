@@ -1,5 +1,5 @@
 ; Instalador de DayZ Types Studio
-; Uso: makensis -DVERSION=2.7.0 build/installer.nsi   (desde la carpeta del repo, después de electron-builder --win dir)
+; Uso: makensis -DVERSION=2.7.0 build/local-installer.nsi   (desde la carpeta del repo, después de electron-builder --win dir)
 Unicode true
 !ifndef VERSION
   !define VERSION "0.0.0"

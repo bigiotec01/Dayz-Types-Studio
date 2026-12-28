@@ -28,25 +28,37 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run dist
+      - name: Armar la app
+        run: npx electron-builder --win dir --x64 --publish never
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Instalador (el mismo de siempre, build/local-installer.nsi)
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $mk = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $mk) { if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y --no-progress }; $mk = 'C:\Program Files (x86)\NSIS\makensis.exe' } else { $mk = $mk.Source }
+          New-Item -ItemType Directory -Force dist-local | Out-Null
+          Push-Location build
+          & $mk /V2 "/DVERSION=$v" local-installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis falló" }
+          Pop-Location
+          Get-ChildItem dist-local
       - name: Checksums
         shell: pwsh
         run: |
-          Get-ChildItem dist/*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii dist/SHA256SUMS.txt
-          Get-Content dist/SHA256SUMS.txt
+          Get-ChildItem dist-local/*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding ascii dist-local/SHA256SUMS.txt
+          Get-Content dist-local/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: DayZTypesStudio-windows
           path: |
-            dist/*.exe
-            dist/SHA256SUMS.txt
+            dist-local/*.exe
+            dist-local/SHA256SUMS.txt
       - name: Publicar release
         if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/DayZTypesStudio-Setup-*.exe
-            dist/DayZTypesStudio-Portable-*.exe
-            dist/SHA256SUMS.txt
+            dist-local/DayZTypesStudio-Setup-*.exe
+            dist-local/SHA256SUMS.txt
           body_path: RELEASE_NOTES.md
