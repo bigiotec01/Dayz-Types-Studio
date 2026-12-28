@@ -1,5 +1,8 @@
 // Diccionario español → inglés (lo genera build_i18n.py; "{}" = parte que cambia)
 const I18N_EN = {
+"Se está preparando": "Being prepared",
+"La versión": "Version",
+"ya está publicada, pero GitHub todavía está armando el instalador (tarda unos 10 minutos). Prueba otra vez en un rato.": "is already published, but GitHub is still building the installer (it takes about 10 minutes). Try again in a bit.",
 "🛞 Llantas": "🛞 Wheels",
 "🔋 Batería": "🔋 Battery",
 "⚡ Bujía": "⚡ Spark plug",

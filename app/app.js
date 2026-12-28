@@ -3359,6 +3359,7 @@
     UPD = r.newer && r.url ? r : null;
     const bar = $('#hUpd');
     if (bar) { bar.hidden = !UPD; if (UPD) bar.innerHTML = `🔄 <b>Hay versión nueva: ${esc(r.latest)}</b> (tienes ${esc(r.current)}). <button id="hUpdGo">Actualizar ahora</button>`; }
+    if (manual && !UPD && r.newer) return info('Se está preparando', `<p>La versión <b>${esc(r.latest)}</b> ya está publicada, pero GitHub todavía está armando el instalador (tarda unos 10 minutos). Prueba otra vez en un rato.</p>`);
     if (manual && !UPD) info('Estás al día', `<p>Tienes la versión <b>${esc(r.current)}</b>, que es la más nueva publicada${r.latest ? ` (${esc(r.latest)})` : ''}.</p>`);
     if (manual && UPD) installUpdate();
   }
