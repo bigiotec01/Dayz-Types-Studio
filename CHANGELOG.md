@@ -43,7 +43,7 @@
 ## 2.6.3
 
 - **🔢 Cuántos hay en el mapa**: escribe un item (ej. `AKM`, o `AK` para ver todos los que lo contienen) y te dice cuántos existen ahora mismo en tu servidor, con su nominal al lado.
-- Usa el mod **@LZ_Conteo** (solo de servidor, viene dentro de la app): la app lo sube a tu servidor con un botón; tú lo agregas a `-serverMod=` y reinicias. Cuenta lo que hay en el suelo, en bases, en vehículos y con los jugadores, y deja la lista cada 2 minutos en `profiles/LZ_Conteo/conteo.txt`. Código fuente en `extras/LZ_Conteo_src`.
+- Usa el mod **`@LZ_Conteo`** (solo de servidor, viene dentro de la app): la app lo sube a tu servidor con un botón; tú lo agregas a `-serverMod=` y reinicias. Cuenta lo que hay en el suelo, en bases, en vehículos y con los jugadores, y deja la lista cada 2 minutos en `profiles/LZ_Conteo/conteo.txt`. Código fuente en `extras/LZ_Conteo_src`.
 
 ## 2.6.2
 
