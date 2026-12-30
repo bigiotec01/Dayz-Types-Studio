@@ -1,5 +1,10 @@
 # Cambios
 
+## 2.11.0
+
+- **☀️ / 🌙 Modo claro y modo oscuro**: arriba, al lado de "Modo avanzado", hay un botón para cambiar los colores de toda la app. Se queda guardado para la próxima vez. Los mapas siguen oscuros para que se vean bien los puntos.
+- **☀️ / 🌙 Light and dark mode**: a button at the top switches the colors of the whole app and remembers your choice.
+
 ## 2.10.1
 
 - Se quitó **🔢 Cuántos hay** y el mod **`@LZ_Conteo`** de la app. Ese mod recorría todos los objetos del servidor de una sola vez cada 2 minutos, y con mucho loot y bases eso puede dar tirones (lag). Si lo tienes puesto en tu servidor, quítalo de `-serverMod=` (o saca la carpeta `Conteo` de tu PBO).

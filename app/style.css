@@ -1,5 +1,5 @@
 :root{--bg:#121513;--panel:#1b201c;--panel2:#232a24;--line:#334036;--txt:#e3e8e2;--muted:#8b998d;--acc:#9bc53d;--acc2:#5a7d1e;--warn:#e0a030;--bad:#d9534f;--blue:#5aa9e6;
---t1:#4caf50;--t2:#c9c33a;--t3:#e08a2c;--t4:#d9443a}
+--t1:#4caf50;--t2:#c9c33a;--t3:#e08a2c;--t4:#d9443a;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.4 "Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:16px;padding:8px 14px;background:#0d0f0d;border-bottom:1px solid var(--line);flex-wrap:wrap}
@@ -340,3 +340,40 @@ body.onhome .hdr-right{display:none}
 .dch2{font-size:18px;font-weight:700;color:#f2f3f5;margin:4px 0}
 .dch3{font-size:16px;font-weight:700;color:#f2f3f5;margin:4px 0}
 .dcq{border-left:4px solid #4e5058;padding-left:10px}
+
+/* 2.11 modo claro / oscuro */
+.zsvg{background:#1a2433}
+.themebtn{background:transparent;border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-size:15px;line-height:1}
+html.light{--bg:#f2f4f1;--panel:#ffffff;--panel2:#eaeee8;--line:#cdd6ca;--txt:#1c231d;--muted:#5d6b5f;--acc:#4c8512;--acc2:#5a7d1e;--warn:#a86a10;--bad:#c0392b;--blue:#2470b3;color-scheme:light}
+html.light header{background:#e4e9e2}
+html.light .li,html.light .mcheck{border-bottom-color:#e2e7df}
+html.light .li.sel{background:#d9eac4}
+html.light button.danger{border-color:#e0a5a3;color:#b3261e}
+html.light .drop.over,html.light .notes,html.light .izhelp{background:#ecf5e1}
+html.light .warns{background:#fbf0d9}
+html.light .preview,html.light .chg pre.full,html.light .mentions{background:#f7f8f6}
+html.light .izpanel{box-shadow:-10px 0 30px #0002}
+html.light .modal{background:#0005}
+html.light .mbox{box-shadow:0 20px 60px #0003}
+html.light .wizard-card{background:linear-gradient(180deg,#ecf5e1,var(--panel))}
+html.light .tag-new,html.light .diss .mine{background:#dcefc6;color:#2f5a0d}
+html.light .tag-rep{background:#f7e6bd;color:#7a5608}
+html.light .tag-mod{background:#d3e9f5;color:#175a7a}
+html.light .diff .add{color:#1d6a12;background:#e2f3d6}
+html.light .diff .del{color:#a3241c;background:#fbe0dd}
+html.light .diss{background:rgba(0,0,0,.02)}
+html.light .risk{background:#fbe3e1}
+html.light .evrow.chg{background:#e8f3da}
+html.light .sw span{background:#b9c0b7}
+html.light .sw span:before{background:#fff}
+html.light .hsearchout{box-shadow:0 8px 24px rgba(0,0,0,.14)}
+html.light .xsum,html.light .dhow{background:rgba(76,133,18,.08);border-color:rgba(76,133,18,.35)}
+html.light .hsearchout button:hover,html.light .hsearchout button.sel{background:rgba(76,133,18,.12)}
+html.light .evp.nw{color:#1d6aa3}
+html.light .evhelp b{color:var(--txt)}
+html.light .hupd{background:#dcedf9;border-color:#5aa9e6}
+html.light .hchip.ok{border-color:#8fbf7f}
+html.light .hchip.warn{border-color:#d9b250;color:#7a5600}
+html.light .hchip.bad{border-color:#e09090;color:#b3261e}
+html.light .htabs button.on{color:#fff}
+html.light .chip.on,html.light .steps span.on,html.light .export-tabs button.active,html.light .seg button.on{color:#fff}

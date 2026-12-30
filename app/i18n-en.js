@@ -1,5 +1,8 @@
 // Diccionario español → inglés (lo genera build_i18n.py; "{}" = parte que cambia)
 const I18N_EN = {
+"Modo claro / oscuro": "Light / dark mode",
+"Cambiar a modo oscuro": "Switch to dark mode",
+"Cambiar a modo claro": "Switch to light mode",
 "En Discord: entra al canal → ⚙️": "In Discord: open the channel → ⚙️",
 ". Pégalo aquí. Se guarda cifrado en esta PC.": ". Paste it here. It's saved encrypted on this PC.",
 "Publicar en Discord": "Post to Discord",

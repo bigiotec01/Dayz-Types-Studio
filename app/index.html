@@ -5,10 +5,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://*.izurvive.com https://izurvive.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>DayZ Types Studio</title>
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body class="onhome">
 <header>
-  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.10</small></div>
+  <div class="brand"><span class="logo">Z</span> DayZ Types Studio <small>v2.11</small></div>
   <nav id="tabs">
     <button data-tab="home" class="active">🏠 Inicio</button>
     <button data-tab="import">📦 Importar</button>
@@ -20,6 +21,7 @@
     <button data-tab="server">🖥️ Servidor</button>
     <label class="advtoggle" title="Muestra las pestañas para editar a mano types, spawnable y persistencia"><input type="checkbox" id="advMode"> Modo avanzado</label>
   </nav>
+  <button id="themeBtn" class="themebtn" title="Modo claro / oscuro">☀️</button>
   <select id="langSel" class="langsel" title="Idioma / Language"><option value="es">🇪🇸 Español</option><option value="en">🇺🇸 English</option></select>
   <div class="hdr-right">
     <label class="jobbox" title="Un trabajo es como una carpeta de proyecto (por ejemplo, un mod). No es el nombre de un evento ni de un archivo: lo de un trabajo no se mezcla con otro.">Trabajo

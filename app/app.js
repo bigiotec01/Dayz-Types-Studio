@@ -1522,8 +1522,8 @@
   }
   function srvStatus(txt, ok) {
     const el = $('#sStatus');
-    if (txt) { el.textContent = txt; el.style.color = ok === false ? '#f09a95' : ok ? '#9be37a' : ''; return; }
-    el.textContent = srvReady() ? '✔ Configurado' : 'Falta configurar'; el.style.color = srvReady() ? '#9be37a' : '';
+    if (txt) { el.textContent = txt; el.style.color = ok === false ? 'var(--bad)' : ok ? 'var(--acc)' : ''; return; }
+    el.textContent = srvReady() ? '✔ Configurado' : 'Falta configurar'; el.style.color = srvReady() ? 'var(--acc)' : '';
   }
   async function srvSaveForm(extra = {}) {
     const c = { host: $('#sHost').value, port: $('#sPort').value, user: $('#sUser').value, secure: $('#sSecure').value, missionPath: $('#sMission').value, logsPath: $('#sLogs').value, password: $('#sPass').value };
@@ -3069,7 +3069,7 @@
       const safe = (Z.SafePositions || []).map(p => `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="${1.6 * k}" fill="#5fd068" pointer-events="none"/>`).join('');
       const areas = Z.Areas.map((a, i) => { const p = (a.Data && a.Data.Pos) || [0, 0, 0], r = Math.max(5 * k, ((a.Data && a.Data.Radius) || 100) / W * 600), on = i === selI;
         return `<g data-z="${i}" style="cursor:pointer"><circle cx="${sx(p[0])}" cy="${sy(p[2])}" r="${Math.max(r, 11 * k)}" fill="transparent"/><circle cx="${sx(p[0])}" cy="${sy(p[2])}" r="${r}" fill="${on ? 'rgba(255,215,40,.5)' : 'rgba(200,220,40,.28)'}" stroke="${on ? '#ffe14a' : '#b8c82a'}" stroke-width="${(on ? 2.5 : 1.2) * k}"/>${on || zoom ? `<text x="${sx(p[0]) + r + 3 * k}" y="${sy(p[2]) + 3 * k}" font-size="${(zoom ? 8 : 10) * k}" fill="#ffe14a" pointer-events="none">${esc(a.AreaName || 'Zona ' + (i + 1))}</text>` : ''}<title>${esc(a.AreaName || 'Zona ' + (i + 1))}</title></g>`; }).join('');
-      return `<svg id="zSvg" viewBox="${vb.join(' ')}" style="width:100%;max-width:520px;background:#1a2433;border-radius:6px;cursor:${moveMode ? 'crosshair' : 'default'}">${land}${towns}${safe}${areas}</svg>
+      return `<svg id="zSvg" viewBox="${vb.join(' ')}" class="zsvg" style="width:100%;max-width:520px;border-radius:6px;cursor:${moveMode ? 'crosshair' : 'default'}">${land}${towns}${safe}${areas}</svg>
         <div class="row small" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:center"><button id="zZoom">${zoom ? '🔎 Ver todo el mapa' : '🔍 Acercar a la zona elegida'}</button><label class="mcheck"><input type="checkbox" id="zMove" ${moveMode ? 'checked' : ''}> Mover la zona elegida tocando el mapa</label></div>
         <div class="muted small" style="margin-top:4px">🟡 zonas contaminadas (toca una para elegirla) · 🟢 lugares seguros a donde el juego manda a los jugadores (no se editan aquí)</div>`;
     };
@@ -3720,6 +3720,7 @@
     $('#hHistBox').hidden = !H.length; $('#hHist').innerHTML = H.length ? `<div class="hhist">${H.slice(0, 6).map((h, i) => `<div class="hrow"><div class="hw">${esc(h.title)}<span>${esc(new Date(h.date).toLocaleString(LOC(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc((h.files || []).join(', '))}</span></div>${h.undo || h.undoProfile ? `<button data-undo="${i}" title="Vuelve esos archivos a como estaban antes de esta subida">↩️ Deshacer</button>` : ''}</div>`).join('')}</div>` : '';
   }
   // idioma
+  { const tb = $('#themeBtn'); if (tb && window.DZTheme) { const paint = () => { const l = DZTheme.get() === 'light'; tb.textContent = l ? '🌙' : '☀️'; tb.title = tt(l ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'); }; paint(); tb.onclick = () => { DZTheme.toggle(); paint(); }; } }
   { const ls = $('#langSel'); if (ls) { ls.value = window.I18N ? I18N.lang : 'es'; ls.onchange = () => window.I18N && I18N.set(ls.value); } if (window.dzapi && window.dzapi.setLang) window.dzapi.setLang(window.I18N ? I18N.lang : 'es'); }
   const HG_KEY = 'dzts-homegroup';
   function setHomeGroup(g) { $$('.htabs [data-hg]').forEach(b => b.classList.toggle('on', b.dataset.hg === g)); $$('.hgroup').forEach(d => d.hidden = d.dataset.g !== g); try { localStorage.setItem(HG_KEY, g); } catch (_) { } }
