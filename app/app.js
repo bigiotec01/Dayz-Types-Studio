@@ -3173,76 +3173,6 @@
     renderPanel();
   }
 
-  // ---------- 2.6.3: 🔢 cuántos hay en el mapa (mod de servidor @LZ_Conteo) ----------
-  // conteo.txt v2: tipo, suelo, jugadores, guardado. v1 (viejo): tipo, total
-  function parseConteo(text) {
-    const out = {}; let ok = false, v2 = false;
-    for (const ln of String(text || '').split(/\r?\n/)) {
-      if (ln.startsWith('#')) { if (/^#(LZ_Conteo|fin)/.test(ln)) ok = true; if (/^#LZ_Conteo v2/.test(ln)) v2 = true; continue; }
-      const c = ln.split('\t'); if (c.length < 2 || !c[0]) continue;
-      const n = c.slice(1).map(x => +x || 0);
-      out[c[0]] = c.length >= 4 ? { suelo: n[0], jug: n[1], guard: n[2] } : { suelo: null, jug: null, guard: null, total: n[0] };
-    }
-    if (!ok) return null;
-    for (const v of Object.values(out)) if (v.total == null) v.total = v.suelo + v.jug + v.guard;
-    out.__v2 = v2; return out;
-  }
-  async function conteoInstallInfo(why) {
-    const b = await modal('🔢 Cuántos hay en el mapa', `
-      <p>${why}</p>
-      <p>DayZ no guarda en ningún archivo cuántos items hay ahora mismo. Para saberlo, el servidor tiene que contarlos. Para eso está <b>@LZ_Conteo</b>, un mod pequeño <b>solo de servidor</b> (los jugadores no lo descargan): cuenta cada item y vehículo cuando aparece o desaparece, y cada 2 minutos deja la lista en <code>profiles/LZ_Conteo/conteo.txt</code>, que es lo que lee este botón.</p>
-      <ol class="small">
-        <li>Toca <b>Subir @LZ_Conteo a mi servidor</b> (lo pongo al lado de tus otros mods).</li>
-        <li>En el panel de Pingperfect, en los parámetros de arranque, agrega <code>@LZ_Conteo</code> a <b>-serverMod=</b> (como hiciste con @RaidControl). Ej.: <code>-serverMod=@RaidControl;@LZ_Conteo</code></li>
-        <li>Reinicia. A los 2 minutos de arrancar ya puedes buscar aquí.</li>
-      </ol>
-      <p class="muted small">Recomendado: pruébalo primero en tu servidor local. Cuenta lo que existe en el servidor: en el suelo, en bases y lo que llevan los jugadores (incluye los guardados). No cambia nada del juego.</p>`, { okText: '☁️ Subir @LZ_Conteo a mi servidor' });
-    if (!b) return;
-    const r = await withBusy('Subiendo @LZ_Conteo…', () => window.dzapi.srvInstallConteo());
-    if (!r || !r.ok) return info('No se pudo subir', `<p>${esc((r && r.error) || 'Error')}</p>`);
-    addHistory({ title: 'Subí el mod @LZ_Conteo', files: ['@LZ_Conteo'] }); renderPanel();
-    await info('✔ Subido', `<p>Quedó en <code>${esc(r.remote)}</code>.</p><p>Ahora agrega <code>@LZ_Conteo</code> a <b>-serverMod=</b> en Pingperfect y reinicia.</p>`);
-  }
-  async function openConteo(q0) {
-    if (!hasSrvApi()) return info('Cuántos hay', '<p>Esto funciona en la app de escritorio.</p>');
-    await loadSrv();
-    if (!srvReady()) { showTab('server'); return info('Falta configurar', '<p>Pon los datos de tu servidor en la pestaña <b>Servidor</b>.</p>'); }
-    if (!srv.logsPath) return info('Falta la carpeta de logs', '<p>En <b>Servidor</b> pon la carpeta de logs/profiles (ej. <code>/192.169.89.52_2302/profiles</code>). Ahí deja su lista el mod.</p>');
-    const r = await withBusy('Leyendo el conteo del servidor…', () => window.dzapi.srvConteo());
-    if (!r || !r.ok) return info('No pude leer', `<p>${esc((r && r.error) || 'Error')}</p>`);
-    const C = r.found ? parseConteo(r.text) : null;
-    const V2 = C && C.__v2; if (C) delete C.__v2;
-    if (C) saveConteoHist(C, r.date);
-    if (!C) return conteoInstallInfo(r.found ? 'El archivo del conteo está vacío o a medias. Espera 2 minutos y vuelve a intentar.' : 'Todavía no encuentro el conteo en tu servidor.');
-    // nominal/min de tu misión para comparar (si ya la bajé)
-    const NOM = {};
-    try { if (DG.res) for (const t of Object.values(lastTypes(DG.res.files, DG.res.order))) NOM[key(t.name)] = t; } catch (_) { }
-    const names = Object.keys(C).sort((a, b) => a.localeCompare(b));
-    const main = v => V2 ? v.suelo : v.total, total = Object.values(C).reduce((a, v) => a + main(v), 0);
-    const age = r.date ? Date.now() - r.date : null;
-    const old = age != null && age > 10 * 60e3;
-    const render = q => {
-      const k = key(q.trim()); if (!k) return '<p class="muted small">Escribe un nombre, por ejemplo <code>AKM</code>, <code>AK</code>, <code>Cessna</code> o <code>LZ_G36</code>.</p>';
-      const exact = names.filter(n => key(n) === k), part = names.filter(n => key(n) !== k && key(n).includes(k)).sort((a, b) => main(C[b]) - main(C[a]));
-      const L = exact.concat(part).slice(0, 80);
-      if (!L.length) return `<p>No hay ninguno de <b>${esc(q)}</b> en el servidor ahora mismo.</p><p class="muted small">Si estás seguro del nombre, es que hay 0. Revisa el nombre exacto con 🔎 Buscar item.</p>`;
-      const sum = L.reduce((a, n) => a + main(C[n]), 0);
-      const nomCell = n => { const t = NOM[key(n)]; return t ? `${+t.nominal || 0} (${+t.min || 0})` : '<span class="muted small">—</span>'; };
-      return `${L.length > 1 ? `<p><b>${nf(sum)}</b> ${V2 ? 'en el mundo' : 'en total'} entre ${L.length} tipo(s) que contienen "${esc(q)}".</p>` : ''}
-        <table class="ctab"><tr><th>Item</th>${V2 ? '<th>🌍 En el mundo</th><th class="muted">Jugadores</th><th class="muted">Guardado</th>' : '<th>Hay ahora</th>'}<th>Nominal (mín)</th></tr>${L.map(n => { const v = C[n];
-          return `<tr data-ctn="${esc(n)}" style="cursor:pointer" title="Ver gráfica"><td><code>${esc(n)}</code></td>${V2 ? `<td><b class="big">${nf(v.suelo)}</b></td><td class="muted">${nf(v.jug)}</td><td class="muted">${nf(v.guard)}</td>` : `<td><b class="big">${nf(v.total)}</b></td>`}<td>${nomCell(n)}</td></tr>`; }).join('')}</table>
-        ${part.length + exact.length > 80 ? '<p class="muted small">Muestro los primeros 80; escribe algo más exacto.</p>' : ''}`;
-    };
-    await modal('🔢 Cuántos hay en el mapa', `
-      <div class="row" style="gap:8px"><input id="ctQ" list="ctList" placeholder="Escribe el item, ej. AKM" style="flex:1" value="${esc(q0 || '')}"><datalist id="ctList">${names.slice(0, 9000).map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
-      <p class="small ${old ? 'bad' : 'muted'}" style="margin:6px 0">Conteo del servidor ${age != null ? ago(r.date) : ''} · ${nf(names.length)} tipos · ${nf(total)} objetos ${V2 ? 'en el mundo' : ''}. Se actualiza cada 2 minutos.${old ? ' ⚠ Es viejo: ¿el servidor está apagado o se quitó @LZ_Conteo?' : ''}</p>
-      <div id="ctOut"></div>
-      <p class="muted small">${V2 ? '🌍 <b>En el mundo</b>: lo que está suelto ahora mismo (loot en el suelo y vehículos). <b>Jugadores</b>: lo que llevan encima (también desconectados). <b>Guardado</b>: dentro de carpas, barriles, carros o puesto en puertas.' : '⚠ Tu servidor tiene el conteo viejo (todo junto). Actualiza LZ_Pack para ver separado lo que está en el mundo.'} ${Object.keys(NOM).length ? '' : 'Para ver el nominal al lado, toca antes "Revisar misión".'}</p>`, {
-      wide: true, okText: 'Cerrar', noCancel: true,
-      onOpen: body => { const q = $('#ctQ', body), out = $('#ctOut', body); const go = () => { out.innerHTML = render(q.value); const rows = $$('[data-ctn]', out); if (rows.length) out.insertAdjacentHTML('beforeend', `<div id="ctChart">${conteoChart(rows[0].dataset.ctn)}</div>`); }; out.onclick = e => { const r = e.target.closest('[data-ctn]'); if (r && $('#ctChart', out)) $('#ctChart', out).innerHTML = conteoChart(r.dataset.ctn); }; q.oninput = go; q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } }; go(); setTimeout(() => q.focus(), 30); }
-    });
-  }
-
   // ---------- 2.7: 📦 Mis mods: armar PBO y firmar ----------
   const MODKEY = 'dzts-modkey';
   const getModKey = () => { try { return localStorage.getItem(MODKEY) || ''; } catch (_) { return ''; } };
@@ -3271,7 +3201,7 @@
     const pick = await modal('📦 Mis mods: armar PBO y firmar', `
       <p class="small">Para tus mods (como LZ_Pack). Antes de cambiar un PBO se guarda una copia en <code>Documentos\\DayZ Types Studio\\respaldos_pbo</code>.</p>
       <div class="hgrid">
-        <button class="homecard" data-mt="add"><span class="hi">➕</span><b>Meter una carpeta en un PBO</b><span>Ej. meter <code>Conteo</code> dentro de LZ_Pack. Si ya existe, la reemplaza.</span></button>
+        <button class="homecard" data-mt="add"><span class="hi">➕</span><b>Meter una carpeta en un PBO</b><span>Ej. meter una carpeta de scripts dentro de LZ_Pack. Si ya existe, la reemplaza.</span></button>
         <button class="homecard" data-mt="pack"><span class="hi">📦</span><b>Armar un PBO de una carpeta</b><span>Tu mod sin empaquetar → <code>.pbo</code> listo para Addons.</span></button>
         <button class="homecard" data-mt="sign"><span class="hi">✍️</span><b>Firmar un PBO</b><span>Crea el <code>.bisign</code> con tu clave para que no boten a los jugadores.</span></button>
         <button class="homecard" data-mt="verify"><span class="hi">🔍</span><b>Revisar firmas</b><span>Te dice si el <code>.bisign</code> de un PBO sirve con las claves de tu mod.</span></button>
@@ -3290,7 +3220,7 @@
     const ok = await modal(`➕ Meter una carpeta en ${esc(baseName(pbo))}`, `
       <p class="small">Prefijo <code>${esc(S0.prefix)}</code> · ${S0.files} archivos · carpetas: ${S0.folders.map(f => `<code>${esc(f.name)}</code>`).join(' ')}</p>
       <div class="row" style="gap:8px;align-items:center"><button id="maDir">📁 Elegir la carpeta…</button><span id="maDirTxt" class="muted small">ninguna</span></div>
-      <label class="small" style="display:block;margin-top:8px">Nombre dentro del PBO <input id="maAs" placeholder="ej. Conteo"></label>
+      <label class="small" style="display:block;margin-top:8px">Nombre dentro del PBO <input id="maAs" placeholder="ej. MiCarpeta"></label>
       <p class="muted small" id="maNote">Si ya hay una carpeta con ese nombre adentro, se reemplaza completa.</p>
       ${keyRow}<div id="mErr" class="merr"></div>`, {
       okText: 'Meter y firmar',
@@ -3692,35 +3622,6 @@
     });
   }
 
-  // ---------- 2.7: 📈 historial del conteo (se guarda solo cuando la app lo lee, y cada hora con la app abierta) ----------
-  const CH_KEY = 'dzts-conteo-hist';
-  const dayKey = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-  function saveConteoHist(C, date) {
-    try {
-      const H = JSON.parse(localStorage.getItem(CH_KEY) || '{}'), day = dayKey(date || Date.now()), row = {};
-      for (const [n, v] of Object.entries(C)) { const m = v.suelo != null ? v.suelo : v.total; if (m) row[n] = m; }
-      H[day] = row;
-      const days = Object.keys(H).sort(); for (const d of days.slice(0, Math.max(0, days.length - 45))) delete H[d];
-      localStorage.setItem(CH_KEY, JSON.stringify(H));
-    } catch (_) { }
-  }
-  function conteoChart(name) {
-    let H = {}; try { H = JSON.parse(localStorage.getItem(CH_KEY) || '{}'); } catch (_) { }
-    const days = Object.keys(H).sort().slice(-30); if (days.length < 2) return '<p class="muted small">📈 La gráfica sale cuando haya conteos de 2 días o más (se guarda uno por día cuando abres esto, o cada hora con la app abierta).</p>';
-    const vals = days.map(d => H[d][name] || 0), mx = Math.max(1, ...vals), W = 420, Hh = 90, step = W / (days.length - 1);
-    const pts = vals.map((v, i) => `${(i * step).toFixed(1)},${(Hh - v / mx * (Hh - 10) - 4).toFixed(1)}`).join(' ');
-    return `<div class="small" style="margin-top:8px"><b>📈 ${esc(name)} en el mundo, últimos ${days.length} días</b> (máx. ${nf(mx)}, hoy ${nf(vals[vals.length - 1])})
-      <svg viewBox="0 0 ${W} ${Hh}" style="width:100%;max-width:${W}px;height:${Hh}px;background:var(--panel2);border-radius:6px;display:block;margin-top:4px"><polyline points="${pts}" fill="none" stroke="#5aa9e6" stroke-width="2"/>${vals.map((v, i) => `<circle cx="${(i * step).toFixed(1)}" cy="${(Hh - v / mx * (Hh - 10) - 4).toFixed(1)}" r="2.5" fill="#5aa9e6"><title>${days[i]}: ${v}</title></circle>`).join('')}</svg>
-      <div class="muted" style="display:flex;justify-content:space-between;max-width:${W}px"><span>${days[0]}</span><span>${days[days.length - 1]}</span></div></div>`;
-  }
-  async function conteoTick() {
-    try {
-      if (!window.dzapi || !window.dzapi.srvConteo) return;
-      await loadSrv(); if (!srvReady() || !srv.logsPath) return;
-      const r = await window.dzapi.srvConteo(); if (!r || !r.ok || !r.found) return;
-      const C = parseConteo(r.text); if (!C) return; delete C.__v2; saveConteoHist(C, r.date);
-    } catch (_) { }
-  }
   // ---------- 2.7: 💾 respaldo diario automático (una foto de la misión al día, con la app abierta) ----------
   async function dailyTick() {
     try {
@@ -3730,7 +3631,7 @@
       if (r && r.ok && r.id) { setStatus('snap', { date: Date.now() }); addHistory({ title: 'Respaldo diario de la misión', files: [] }); renderPanel(); }
     } catch (_) { }
   }
-  setTimeout(conteoTick, 25000); setInterval(conteoTick, 60 * 60e3);
+  try { localStorage.removeItem('dzts-conteo-hist'); } catch (_) { } // 2.10.1: se quitó el conteo
   setTimeout(dailyTick, 90000); setInterval(dailyTick, 3 * 60 * 60e3);
 
   // ---------- 2.9: 🔧 con qué piezas sale cada vehículo ----------
@@ -3857,7 +3758,6 @@
     ['📣 Publicar en Discord', 'anuncio discord actualizacion publicar jugadores avisar webhook tarjeta mensaje reinicio evento wipe', () => openAnnounce()],
     ['🔄 Buscar actualización de la app', 'actualizar actualizacion version nueva app instalar', () => checkUpdate(true)],
     ['💾 Respaldo de la misión', 'respaldo backup copia foto diaria', () => openSnapshots()],
-    ['🔢 Cuántos hay en el mapa', 'cuantos hay mapa contar conteo cantidad existen ahora spawneados spawneadas exponiadas cuantas', () => openConteo()],
     ['📦 Agregar un mod nuevo', 'agregar mod nuevo pbo importar', () => showTab('import')],
     ['🔫 Agregar un arma nueva', 'arma nueva rifle pistola agregar pbo cargador mira supresor', () => addWeapon()],
     ['🚗 Poner un vehículo en el mapa', 'vehiculo carro auto camion avion avioneta helicoptero bote poner mapa posiciones', () => placeVehicle()],
@@ -3910,7 +3810,6 @@
   $('#hMsg').onclick = () => openMessages();
   $('#hZones').onclick = () => openZones();
   $('#hPre').onclick = () => preRestartCheck();
-  $('#hCount').onclick = () => openConteo();
   $('#hWhere').onclick = () => openWhere();
   $('#hParts').onclick = () => openVehicleParts();
   $('#hModTools').onclick = () => openModTools();

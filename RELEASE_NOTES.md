@@ -1,4 +1,9 @@
-## DayZ Types Studio 2.10.0: publicar en Discord
+## DayZ Types Studio 2.10.1
+
+- Se quitó **🔢 Cuántos hay** y el mod **`@LZ_Conteo`** de la app. Ese mod recorría todos los objetos del servidor de una sola vez cada 2 minutos, y con mucho loot y bases eso puede dar tirones (lag). Si lo tienes puesto en tu servidor, quítalo de `-serverMod=` (o saca la carpeta `Conteo` de tu PBO).
+- Removed **🔢 How many** and the bundled **`@LZ_Conteo`** server mod: its 2-minute full scan of every object could cause server stutter.
+
+### 2.10.0: publicar en Discord
 
 - **📣 Publicar en Discord** (Inicio → Herramientas): pegas el link del webhook del canal que quieras (se guarda cifrado en tu PC, puedes tener varios canales) y mandas el anuncio desde la app, como **💬 texto normal** o como **🃏 tarjeta** (título, color, campos, imagen grande o pequeña, texto de abajo, fecha). Con vista previa igual a Discord, `@everyone` / `@here` / nadie, nombre y foto de quien publica, e imagen desde un link o desde tu PC.
 - **Plantillas**: 🚀 Actualización (con tu formato: 🆕 Novedades, 🔧 Cambios, 🛠️ Correcciones y ⚠️ Aviso), 🔄 Reinicio, 🛠️ Mantenimiento, 🎉 Evento, 🧹 Wipe, y puedes guardar las tuyas.

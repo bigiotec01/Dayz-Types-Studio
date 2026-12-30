@@ -26,7 +26,7 @@ Al abrirla te pregunta **¿Qué quieres hacer?**:
 - 🎚️ **Eventos de mi servidor**: prende o apaga eventos y cambia cuántos carros, helis o trenes quieres en el mapa.
 - 🌐 **Español / English**: toda la app en los dos idiomas.
 - 🧰 **Mis mods**: meter carpetas en un PBO, armar PBO, firmar (.bisign) y crear claves.
-- 🔄 **Actualización automática**, 📣 **anuncio para Discord**, 🗺️ **dónde sale un item**, 📈 **historial del conteo** y 💾 **respaldo diario**.
+- 🔄 **Actualización automática**, 📣 **publicar en Discord**, 🗺️ **dónde sale un item** y 💾 **respaldo diario**.
 - 🏠 **Inicio con el estado de tu servidor**, buscador de tareas e historial de lo que subiste con botón **Deshacer**.
 - ⚖️ **Ajustar el loot en grupo** por categoría, zona y tier; 🎒 **equipo inicial**; 📢 **mensajes del servidor**; ☣️ **zonas contaminadas** en el mapa.
 - ✅ **Revisión antes de reiniciar**: misión, .json, log, items sin type y última foto en un clic.
